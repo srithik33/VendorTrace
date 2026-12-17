@@ -1,0 +1,287 @@
+{
+  "suppliers": [
+    {
+      "id": "s1",
+      "name": "Sri Lakshmi Steel Traders",
+      "city": "Hyderabad",
+      "category": "Steel rods",
+      "contact": "Ramesh Kumar · Sales Manager",
+      "paymentTerms": "30 days",
+      "priceIndex": 100,
+      "certExpiry": "2027-06-30"
+    },
+    {
+      "id": "s2",
+      "name": "Deccan Polymers",
+      "city": "Vijayawada",
+      "category": "Packaging",
+      "contact": "Anitha Reddy · Accounts Manager",
+      "paymentTerms": "30 days",
+      "priceIndex": 100,
+      "certExpiry": "2026-12-04"
+    },
+    {
+      "id": "s3",
+      "name": "Coastal Chem Industries",
+      "city": "Visakhapatnam",
+      "category": "Chemicals",
+      "contact": "Suresh Babu · Dispatch Lead",
+      "paymentTerms": "30 days",
+      "priceIndex": 100,
+      "certExpiry": "2026-11-30"
+    },
+    {
+      "id": "s4",
+      "name": "Godavari Agro Supplies",
+      "city": "Rajahmundry",
+      "category": "Raw materials",
+      "contact": "Lakshmi Devi · Proprietor",
+      "paymentTerms": "30 days",
+      "priceIndex": 100,
+      "certExpiry": "2027-03-15"
+    },
+    {
+      "id": "s5",
+      "name": "Bharat Precision Components",
+      "city": "Pune",
+      "category": "Machine parts",
+      "contact": "Vikram Deshmukh · Quality Head",
+      "paymentTerms": "30 days",
+      "priceIndex": 100,
+      "certExpiry": "2027-08-01"
+    },
+    {
+      "id": "s6",
+      "name": "Nova Electricals",
+      "city": "Chennai",
+      "category": "Electricals",
+      "contact": "Priya Nair · Sales Manager",
+      "paymentTerms": "30 days",
+      "priceIndex": 100,
+      "certExpiry": "2027-01-10"
+    },
+    {
+      "id": "s7",
+      "name": "Kakatiya Metals",
+      "city": "Warangal",
+      "category": "Steel rods",
+      "contact": "Rajesh Rao · Partner",
+      "paymentTerms": "30 days",
+      "priceIndex": 104,
+      "certExpiry": "2027-05-20"
+    }
+  ],
+  "events": [
+    {
+      "id": "e-s1-1",
+      "supplierId": "s1",
+      "date": "2025-10-16",
+      "type": "late",
+      "daysLate": 14,
+      "note": "festival-season labour shortage"
+    },
+    {
+      "id": "e-s1-2",
+      "supplierId": "s1",
+      "date": "2025-11-12",
+      "type": "late",
+      "daysLate": 12,
+      "note": ""
+    },
+    {
+      "id": "e-s1-3",
+      "supplierId": "s1",
+      "date": "2026-07-14",
+      "type": "late",
+      "daysLate": 6,
+      "note": ""
+    },
+    {
+      "id": "e-s1-4",
+      "supplierId": "s1",
+      "date": "2026-10-08",
+      "type": "late",
+      "daysLate": 11,
+      "note": ""
+    },
+    {
+      "id": "e-s1-5",
+      "supplierId": "s1",
+      "date": "2026-11-19",
+      "type": "late",
+      "daysLate": 17,
+      "po": "PO-1142",
+      "amount": 840000,
+      "note": ""
+    },
+    {
+      "id": "e-s1-6",
+      "supplierId": "s1",
+      "date": "2026-11-21",
+      "type": "note",
+      "note": "manager Ramesh promised on-time dispatch from December"
+    },
+    {
+      "id": "e-s1-7",
+      "supplierId": "s1",
+      "date": "2026-11-25",
+      "type": "price",
+      "pct": 9,
+      "note": ""
+    },
+    {
+      "id": "e-s1-8",
+      "supplierId": "s1",
+      "date": "2026-12-03",
+      "type": "comms",
+      "note": "no reply for 4 days"
+    },
+    {
+      "id": "e-s2-1",
+      "supplierId": "s2",
+      "date": "2026-10-21",
+      "type": "quality",
+      "note": "torn cartons, 8% rejected"
+    },
+    {
+      "id": "e-s2-2",
+      "supplierId": "s2",
+      "date": "2026-11-02",
+      "type": "price",
+      "pct": 6,
+      "note": ""
+    },
+    {
+      "id": "e-s2-3",
+      "supplierId": "s2",
+      "date": "2026-11-28",
+      "type": "quality",
+      "note": "wrong print, 15% rejected"
+    },
+    {
+      "id": "e-s2-4",
+      "supplierId": "s2",
+      "date": "2026-12-05",
+      "type": "compliance",
+      "note": "compliance certificate expired"
+    },
+    {
+      "id": "e-s2-5",
+      "supplierId": "s2",
+      "date": "2026-12-10",
+      "type": "late",
+      "daysLate": 5,
+      "note": ""
+    },
+    {
+      "id": "e-s3-1",
+      "supplierId": "s3",
+      "date": "2026-08-20",
+      "type": "late",
+      "daysLate": 9,
+      "note": ""
+    },
+    {
+      "id": "e-s3-2",
+      "supplierId": "s3",
+      "date": "2026-11-10",
+      "type": "late",
+      "daysLate": 4,
+      "note": ""
+    },
+    {
+      "id": "e-s3-3",
+      "supplierId": "s3",
+      "date": "2026-12-01",
+      "type": "compliance",
+      "note": "pollution control certificate expired"
+    },
+    {
+      "id": "e-s4-1",
+      "supplierId": "s4",
+      "date": "2026-10-05",
+      "type": "on_time",
+      "note": ""
+    },
+    {
+      "id": "e-s4-2",
+      "supplierId": "s4",
+      "date": "2026-11-04",
+      "type": "on_time",
+      "note": ""
+    },
+    {
+      "id": "e-s4-3",
+      "supplierId": "s4",
+      "date": "2026-12-02",
+      "type": "on_time",
+      "note": ""
+    },
+    {
+      "id": "e-s5-1",
+      "supplierId": "s5",
+      "date": "2026-06-25",
+      "type": "quality",
+      "note": "tolerance failure"
+    },
+    {
+      "id": "e-s5-2",
+      "supplierId": "s5",
+      "date": "2026-10-15",
+      "type": "on_time",
+      "note": ""
+    },
+    {
+      "id": "e-s5-3",
+      "supplierId": "s5",
+      "date": "2026-11-20",
+      "type": "on_time",
+      "note": ""
+    },
+    {
+      "id": "e-s5-4",
+      "supplierId": "s5",
+      "date": "2026-11-22",
+      "type": "note",
+      "note": "added a second inspection step"
+    },
+    {
+      "id": "e-s6-1",
+      "supplierId": "s6",
+      "date": "2026-11-05",
+      "type": "price",
+      "pct": 7,
+      "note": ""
+    },
+    {
+      "id": "e-s6-2",
+      "supplierId": "s6",
+      "date": "2026-12-08",
+      "type": "price",
+      "pct": 11,
+      "note": ""
+    },
+    {
+      "id": "e-s7-1",
+      "supplierId": "s7",
+      "date": "2026-10-12",
+      "type": "on_time",
+      "note": ""
+    },
+    {
+      "id": "e-s7-2",
+      "supplierId": "s7",
+      "date": "2026-11-09",
+      "type": "on_time",
+      "note": ""
+    },
+    {
+      "id": "e-s7-3",
+      "supplierId": "s7",
+      "date": "2026-12-07",
+      "type": "on_time",
+      "note": ""
+    }
+  ],
+  "today": "2026-12-17"
+}
