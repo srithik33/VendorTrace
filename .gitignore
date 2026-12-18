@@ -1,0 +1,12 @@
+# Local runtime / dependencies left in the workspace root (not part of the repo)
+backend/.venv/
+backend/data/
+backend/.env
+backend/__pycache__/
+__pycache__/
+*.pyc
+backend/.pytest_cache/
+frontend/node_modules/
+frontend/.next/
+frontend/.env.local
+*.log

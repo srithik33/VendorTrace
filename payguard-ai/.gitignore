@@ -1,0 +1,19 @@
+# Dependencies
+node_modules/
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Secrets
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# Runtime data
+backend/data/
+frontend/.next/
+frontend/out/
+*.log
