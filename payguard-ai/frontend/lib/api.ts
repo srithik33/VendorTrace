@@ -33,7 +33,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     });
   } catch {
     throw new ApiError(
-      "Cannot reach the PayGuard backend. Is the FastAPI server running on port 8000?",
+      "Cannot reach the VendorTrace backend. Is the FastAPI server running on port 8000?",
       0,
       "NETWORK_ERROR",
     );

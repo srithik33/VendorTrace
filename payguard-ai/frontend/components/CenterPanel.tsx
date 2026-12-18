@@ -1,11 +1,10 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import type {
   Finding,
   InvoiceInput,
   InvoiceResult,
-  LineItem,
   Scenario,
   ToolStep,
 } from "@/lib/types";
@@ -27,12 +26,14 @@ import {
   ChevronDown,
   Clock,
   Gavel,
+  Mail,
   Quote,
   Scale,
   Send,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
+  Terminal,
   Zap,
 } from "./icons";
 
@@ -56,6 +57,8 @@ interface CenterPanelProps {
   error: string | null;
   onRetry: () => void;
 }
+
+type WorkspaceTab = "overview" | "math" | "email" | "trace";
 
 // ---------------------------------------------------------------------------
 // Welcome state
@@ -91,7 +94,7 @@ function WelcomeState() {
           <span className="italic text-brand-700">Watch the difference.</span>
         </h1>
         <p className="mt-3 max-w-2xl text-[13.5px] leading-relaxed text-stone-600">
-          PayGuard AI is an autonomous accounts-payable agent. It remembers contracts, one-time
+          VendorTrace is an autonomous accounts-payable agent. It remembers contracts, one-time
           exceptions, paid invoices and delivery credits with Hindsight — then holds bad invoices
           before payment and drafts the dispute email on its own.
         </p>
@@ -125,18 +128,10 @@ function WelcomeState() {
 }
 
 // ---------------------------------------------------------------------------
-// Verdict banner
+// Verdict hero
 // ---------------------------------------------------------------------------
 
-function VerdictBanner({
-  result,
-  selectedDate,
-  onSelectDate,
-}: {
-  result: InvoiceResult;
-  selectedDate: string | null;
-  onSelectDate: (date: string | null) => void;
-}) {
+function VerdictHero({ result }: { result: InvoiceResult }) {
   const hold = result.decision === "hold";
   const stateless = result.mode === "stateless";
   const tone = stateless ? "amber" : hold ? "rose" : "emerald";
@@ -168,86 +163,170 @@ function VerdictBanner({
       ? "Payment stopped before release. A dated vendor dispute is being raised against this invoice."
       : "Every line matches the contract and the account history. Cleared for payment on Net-30 terms.";
 
-  const evidenceDates = result.evidence_dates || [];
-  const cited = result.cited_memories || [];
+  const b = result.breakdown || {};
+  const n = (key: string, fallback = 0): number => {
+    const value = Number(b[key]);
+    return Number.isFinite(value) ? value : fallback;
+  };
+  const invoiceAmount = Number(result.invoice.amount || 0);
+  const expected = b.expected_inr !== undefined ? n("expected_inr") : Math.abs(invoiceAmount - n("variance_inr", result.variance_inr));
+  const variance = Number(result.variance_inr || 0);
+  const blindExposure = Number(counter?.variance_inr ?? 0);
+  const statelessBlind = stateless && counter?.decision === "hold";
+
+  let headlineLabel: string;
+  let headlineValue: string;
+  let headlineNote: ReactNode;
+  let headlineClass: string;
+  if (stateless) {
+    headlineLabel = statelessBlind ? "Approved blind" : "Approved with no checks";
+    headlineValue = formatINR(blindExposure);
+    headlineNote = statelessBlind
+      ? "exposure cleared without consulting memory"
+      : "no exposure — this invoice is genuinely clean";
+    headlineClass = "text-amber-700";
+  } else if (hold) {
+    headlineLabel = "Saved this run";
+    headlineValue = formatINR(result.saved_inr);
+    headlineNote = (
+      <>
+        held pending a corrected invoice of{" "}
+        <span className="font-medium tnum text-stone-700">{formatINR(expected)}</span>
+      </>
+    );
+    headlineClass = "text-rose-700";
+  } else {
+    headlineLabel = "Cleared for payment";
+    headlineValue = formatINR(invoiceAmount);
+    headlineNote = (
+      <>
+        matches contract · <span className="font-medium text-stone-700">₹0 variance</span>
+      </>
+    );
+    headlineClass = "text-brand-800";
+  }
+
+  const cells: Array<{ label: string; short: string; value: string; className?: string }> = stateless
+    ? [
+        { label: "Invoice billed", short: "Billed", value: formatINR(invoiceAmount) },
+        {
+          label: "Hindsight variance",
+          short: "Exposure",
+          value: formatINR(blindExposure),
+          className: blindExposure > 0 ? "text-amber-700" : "text-brand-700",
+        },
+        { label: "Memory consulted", short: "Memory", value: "None", className: "text-amber-700" },
+      ]
+    : [
+        { label: "Invoice billed", short: "Billed", value: formatINR(invoiceAmount) },
+        { label: "Contract payable", short: "Payable", value: formatINR(expected) },
+        {
+          label: hold ? "Over contract" : "Variance",
+          short: hold ? "Over" : "Variance",
+          value: Math.abs(variance) <= 1 ? "₹0" : formatINR(variance),
+          className:
+            Math.abs(variance) <= 1
+              ? "text-brand-700"
+              : hold
+                ? "text-rose-700"
+                : "text-stone-800",
+        },
+      ];
+
+  const statusChip = stateless ? (
+    <span className="chip border-amber-200 bg-white/80 text-amber-800">
+      <AlertTriangle className="h-3 w-3" /> No memory consulted
+    </span>
+  ) : hold ? (
+    result.email_draft?.dispatched ? (
+      <span className="chip border-rose-200 bg-white/80 text-rose-800">
+        <Send className="h-3 w-3" /> Dispute email dispatched
+      </span>
+    ) : result.email_draft ? (
+      <span className="chip border-amber-200 bg-white/80 text-amber-800">
+        <Clock className="h-3 w-3" /> Email awaiting approval
+      </span>
+    ) : null
+  ) : (
+    <span className="chip border-brand-200 bg-white/80 text-brand-800">
+      <Check className="h-3 w-3" /> Straight-through approval
+    </span>
+  );
 
   return (
-    <>
-      {/* Invoice identity row */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-stone-500">
-          <span className="font-mono text-[12.5px] font-semibold text-stone-800">
-            #{result.invoice.invoice_id}
-          </span>
-          <span className="text-stone-300">·</span>
-          <span>{result.invoice.vendor}</span>
-          <span className="text-stone-300">·</span>
-          <span>{formatDate(result.invoice.invoice_date)}</span>
-          <span className="text-stone-300">·</span>
-          <span className="font-mono text-[12px] font-medium tnum text-stone-700">
-            {formatINR(result.invoice.amount)}
-          </span>
+    <section className={`card relative overflow-hidden border ${shell}`}>
+      <div className="relative p-5 sm:p-6">
+        {/* Invoice identity + run metadata */}
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-stone-600">
+            <span className="rounded-md border border-white/80 bg-white/80 px-1.5 py-0.5 font-mono text-[11.5px] font-semibold text-stone-800">
+              #{result.invoice.invoice_id}
+            </span>
+            <span className="font-medium text-stone-700">{result.invoice.vendor}</span>
+            <span className="text-stone-300">·</span>
+            <span>{formatDate(result.invoice.invoice_date)}</span>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span
+              className={`chip ${
+                stateless
+                  ? "border-amber-200 bg-amber-50/80 text-amber-800"
+                  : "border-brand-200 bg-brand-50/80 text-brand-800"
+              }`}
+            >
+              {stateless ? <Zap className="h-3 w-3" /> : <Brain className="h-3 w-3" />}
+              {stateless ? "Stateless LLM" : "Hindsight Memory"}
+            </span>
+            <span
+              className="chip border-stone-200/80 bg-white/80 text-stone-600"
+              title={
+                result.agent_mode === "groq"
+                  ? "Groq planned the tool calls and wrote the narrative"
+                  : "Deterministic policy engine executed the tools (no GROQ_API_KEY configured)"
+              }
+            >
+              {result.agent_mode === "groq" ? (
+                <Sparkles className="h-3 w-3 text-brand-700" />
+              ) : (
+                <ShieldCheck className="h-3 w-3 text-brand-700" />
+              )}
+              {result.agent_mode === "groq"
+                ? `Groq · ${result.llm_model || "gpt-oss-120b"}`
+                : "Policy engine"}
+            </span>
+            <span className="chip border-stone-200/80 bg-white/80 text-stone-500 tnum">
+              {result.duration_ms >= 1000
+                ? `${(result.duration_ms / 1000).toFixed(1)} s`
+                : `${result.duration_ms} ms`}
+            </span>
+          </div>
         </div>
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span
-            className={`chip ${
-              stateless
-                ? "border-amber-200 bg-amber-50 text-amber-800"
-                : "border-brand-200 bg-brand-50 text-brand-800"
-            }`}
-          >
-            {stateless ? <Zap className="h-3 w-3" /> : <Brain className="h-3 w-3" />}
-            {stateless ? "Stateless LLM" : "Hindsight Memory"}
-          </span>
-          <span
-            className="chip border-stone-200 bg-white text-stone-600"
-            title={
-              result.agent_mode === "groq"
-                ? "Groq planned the tool calls and wrote the narrative"
-                : "Deterministic policy engine executed the tools (no GROQ_API_KEY configured)"
-            }
-          >
-            {result.agent_mode === "groq" ? (
-              <Sparkles className="h-3 w-3 text-brand-700" />
-            ) : (
-              <ShieldCheck className="h-3 w-3 text-brand-700" />
-            )}
-            {result.agent_mode === "groq" ? `Groq · ${result.llm_model || "gpt-oss-120b"}` : "Policy engine"}
-          </span>
-          <span className="chip border-stone-200 bg-white text-stone-500 tnum">
-            {result.duration_ms >= 1000
-              ? `${(result.duration_ms / 1000).toFixed(1)} s`
-              : `${result.duration_ms} ms`}
-          </span>
-        </div>
-      </div>
 
-      {/* Verdict card */}
-      <section className={`card relative overflow-hidden ${shell}`}>
-        <div className="relative flex flex-col gap-5 p-5 sm:p-6 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex items-start gap-4">
+        {/* Verdict + headline number */}
+        <div className="mt-4 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+          <div className="flex min-w-0 items-start gap-3.5">
             <div
-              className={`flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border ${iconWrap}`}
+              className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border ${iconWrap}`}
             >
               {stateless ? (
-                <AlertTriangle className="h-7 w-7" />
+                <AlertTriangle className="h-6 w-6" />
               ) : hold ? (
-                <ShieldAlert className="h-7 w-7" />
+                <ShieldAlert className="h-6 w-6" />
               ) : (
-                <ShieldCheck className="h-7 w-7" />
+                <ShieldCheck className="h-6 w-6" />
               )}
             </div>
             <div className="min-w-0">
               <div className="eyebrow">Agent verdict</div>
               <h2
-                className={`mt-1 animate-pop-in font-display text-[32px] font-semibold leading-[1.02] tracking-[-0.02em] sm:text-[40px] ${titleColor}`}
+                className={`mt-0.5 animate-pop-in font-display text-[30px] font-semibold leading-[1.05] tracking-[-0.02em] sm:text-[36px] ${titleColor}`}
               >
                 {result.verdict_label}
               </h2>
-              <p className="mt-2 max-w-xl text-[13px] leading-relaxed text-stone-600">{subtitle}</p>
-              <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[12px] text-stone-600">
-                <span className="inline-flex items-center gap-2">
-                  <span className="text-[10.5px] font-semibold uppercase tracking-[0.12em] text-stone-400">
+              <p className="mt-1.5 max-w-xl text-[13px] leading-relaxed text-stone-600">{subtitle}</p>
+              <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-2">
+                <span className="inline-flex items-center gap-2 text-[12px] text-stone-600">
+                  <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-stone-400">
                     Confidence
                   </span>
                   <span className="relative h-1.5 w-24 overflow-hidden rounded-full bg-stone-200/80">
@@ -260,209 +339,192 @@ function VerdictBanner({
                     {confidence}%
                   </span>
                 </span>
+                {statusChip}
               </div>
             </div>
           </div>
 
-          {/* Savings / exposure */}
-          <div className="shrink-0 rounded-2xl border border-white/80 bg-white/85 px-5 py-4 shadow-sm backdrop-blur lg:min-w-[232px] lg:text-right">
-            {stateless ? (
-              <>
-                <div className="eyebrow">Approved blind</div>
-                <div className="mt-1 font-mono text-[30px] font-semibold leading-none tnum text-amber-700 sm:text-[34px]">
-                  {formatINR(counter?.variance_inr ?? 0)}
-                </div>
-                <div className="mt-1.5 text-[11.5px] leading-snug text-stone-500">
-                  {counter && counter.decision === "hold"
-                    ? "exposure the LLM just cleared without checking memory"
-                    : "no exposure found — this invoice is genuinely clean"}
-                </div>
-              </>
-            ) : hold ? (
-              <>
-                <div className="eyebrow">Saved this run</div>
-                <div className="mt-1 font-mono text-[32px] font-semibold leading-none tnum text-rose-700 sm:text-[36px]">
-                  {formatINR(result.saved_inr)}
-                </div>
-                <div className="mt-1.5 text-[11.5px] leading-snug text-stone-500">
-                  held pending a corrected invoice of{" "}
-                  <span className="font-medium tnum text-stone-700">
-                    {formatINR(result.breakdown?.expected_inr ?? 0)}
-                  </span>
-                </div>
-              </>
-            ) : (
-              <>
-                <div className="eyebrow">Cleared for payment</div>
-                <div className="mt-1 font-mono text-[32px] font-semibold leading-none tnum text-brand-800 sm:text-[36px]">
-                  {formatINR(result.invoice.amount)}
-                </div>
-                <div className="mt-1.5 text-[11.5px] leading-snug text-stone-500">
-                  matches contract ·{" "}
-                  <span className="font-medium text-stone-700">₹0 variance</span>
-                </div>
-              </>
-            )}
-
-            <div className="mt-3 flex flex-wrap gap-1.5 lg:justify-end">
-              {hold && !stateless && result.email_draft?.dispatched && (
-                <span className="chip border-rose-200 bg-rose-50 text-rose-800">
-                  <Send className="h-3 w-3" /> Dispute dispatched
-                </span>
-              )}
-              {hold && !stateless && result.email_draft && !result.email_draft.dispatched && (
-                <span className="chip border-amber-200 bg-amber-50 text-amber-800">
-                  <Clock className="h-3 w-3" /> Email awaiting approval
-                </span>
-              )}
-              {!hold && !stateless && (
-                <span className="chip border-brand-200 bg-brand-50 text-brand-800">
-                  <Check className="h-3 w-3" /> Auto-approved
-                </span>
-              )}
-              {stateless && (
-                <span className="chip border-amber-200 bg-amber-50 text-amber-800">
-                  <AlertTriangle className="h-3 w-3" /> No memory consulted
-                </span>
-              )}
+          <div className="shrink-0 rounded-2xl border border-white/80 bg-white/85 px-4 py-3 shadow-sm backdrop-blur sm:min-w-[190px] sm:text-right">
+            <div className="eyebrow">{headlineLabel}</div>
+            <div
+              className={`mt-1 font-mono text-[28px] font-semibold leading-none tnum sm:text-[32px] ${headlineClass}`}
+            >
+              {headlineValue}
             </div>
+            <div className="mt-1.5 text-[11.5px] leading-snug text-stone-500">{headlineNote}</div>
           </div>
         </div>
-      </section>
 
-      {/* Reasoning + evidence */}
-      <section className="card p-5 sm:p-6">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-stone-200 bg-stone-50 text-stone-700">
-            <Quote className="h-4 w-4" />
-          </span>
-          <div>
-            <div className="eyebrow">Why</div>
-            <h2 className="font-display text-[17px] font-semibold leading-tight tracking-[-0.01em] text-ink">
-              Agent reasoning
-            </h2>
-          </div>
-          <span
-            className={`chip ml-auto ${
-              stateless
-                ? "border-amber-200 bg-amber-50 text-amber-800"
-                : result.memory_provider === "hindsight"
-                  ? "border-brand-200 bg-brand-50 text-brand-800"
-                  : "border-amber-200 bg-amber-50 text-amber-800"
-            }`}
-            title={
-              stateless
-                ? "Stateless mode bypassed the memory bank entirely"
-                : result.memory_provider === "hindsight"
-                  ? "Memories recalled from the live Hindsight bank"
-                  : "Hindsight unavailable — memories recalled from the local fallback store"
-            }
-          >
-            <span
-              className={`h-1.5 w-1.5 rounded-full ${
-                stateless
-                  ? "bg-amber-500"
-                  : result.memory_provider === "hindsight"
-                    ? "bg-brand-600"
-                    : "bg-amber-500"
-              }`}
-            />
-            {stateless
-              ? "Memory bypassed"
+        {/* Key numbers */}
+        <div className="mt-4 grid grid-cols-3 divide-x divide-stone-200/70 overflow-hidden rounded-xl border border-white/80 bg-white/70 backdrop-blur">
+          {cells.map((cell) => (
+            <div key={cell.label} className="min-w-0 px-3 py-2.5">
+              <div className="truncate text-[9.5px] font-semibold uppercase tracking-[0.11em] text-stone-400 sm:tracking-[0.13em]">
+                <span className="sm:hidden">{cell.short}</span>
+                <span className="hidden sm:inline">{cell.label}</span>
+              </div>
+              <div
+                className={`mt-0.5 truncate font-mono text-[13px] font-semibold leading-snug tnum ${
+                  cell.className || "text-stone-800"
+                }`}
+              >
+                {cell.value}
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Reasoning + evidence
+// ---------------------------------------------------------------------------
+
+function ReasoningCard({
+  result,
+  selectedDate,
+  onSelectDate,
+}: {
+  result: InvoiceResult;
+  selectedDate: string | null;
+  onSelectDate: (date: string | null) => void;
+}) {
+  const stateless = result.mode === "stateless";
+  const evidenceDates = result.evidence_dates || [];
+  const cited = result.cited_memories || [];
+
+  return (
+    <section className="card p-5 sm:p-6">
+      <div className="flex flex-wrap items-center gap-2.5">
+        <span className="icon-tile">
+          <Quote className="h-4 w-4" />
+        </span>
+        <div>
+          <div className="eyebrow">Why</div>
+          <h2 className="font-display text-[17px] font-semibold leading-tight tracking-[-0.01em] text-ink">
+            Why this verdict
+          </h2>
+        </div>
+        <span
+          className={`chip ml-auto ${
+            stateless
+              ? "border-amber-200 bg-amber-50 text-amber-800"
               : result.memory_provider === "hindsight"
-                ? "Recalled from Hindsight"
-                : "Recalled from fallback"}
-          </span>
-        </div>
+                ? "border-brand-200 bg-brand-50 text-brand-800"
+                : "border-amber-200 bg-amber-50 text-amber-800"
+          }`}
+          title={
+            stateless
+              ? "Stateless mode bypassed the memory bank entirely"
+              : result.memory_provider === "hindsight"
+                ? "Memories recalled from the live Hindsight bank"
+                : "Hindsight unavailable — memories recalled from the local fallback store"
+          }
+        >
+          <span
+            className={`h-1.5 w-1.5 rounded-full ${
+              stateless
+                ? "bg-amber-500"
+                : result.memory_provider === "hindsight"
+                  ? "bg-brand-600"
+                  : "bg-amber-500"
+            }`}
+          />
+          {stateless
+            ? "Memory bypassed"
+            : result.memory_provider === "hindsight"
+              ? "Recalled from Hindsight"
+              : "Recalled from fallback"}
+        </span>
+      </div>
 
-        <p className="mt-3.5 font-display text-[17px] leading-[1.62] tracking-[-0.003em] text-stone-800 sm:text-[18px]">
-          {result.reasoning}
-        </p>
+      <p className="mt-3.5 font-display text-[16.5px] leading-[1.62] tracking-[-0.003em] text-stone-800 sm:text-[18px]">
+        {result.reasoning}
+      </p>
 
-        {/* Evidence date pills */}
-        <div className="mt-4 border-t border-dashed border-stone-200 pt-3.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-[10.5px] font-semibold uppercase tracking-[0.14em] text-stone-400">
-              <Calendar className="h-3.5 w-3.5" /> Evidence cited
-              {evidenceDates.length > 0 && (
-                <span className="rounded-full bg-stone-100 px-1.5 py-0.5 text-[10px] font-semibold tnum text-stone-600">
-                  {evidenceDates.length}
-                </span>
-              )}
-            </div>
+      {/* Evidence date pills */}
+      <div className="mt-4 border-t border-dashed border-stone-200 pt-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-[10.5px] font-semibold uppercase tracking-[0.14em] text-stone-400">
+            <Calendar className="h-3.5 w-3.5" /> Evidence cited
             {evidenceDates.length > 0 && (
-              <span className="text-[11px] text-stone-400">
-                click a date to inspect the memory card →
+              <span className="rounded-full bg-stone-100 px-1.5 py-0.5 text-[10px] font-semibold tnum text-stone-600">
+                {evidenceDates.length}
               </span>
             )}
           </div>
-
-          {evidenceDates.length > 0 ? (
-            <div className="stagger mt-2.5 flex flex-wrap gap-1.5">
-              {evidenceDates.map((date) => {
-                const active = selectedDate === date;
-                const memory = cited.find((item) => item.date === date);
-                const style = memory ? categoryStyle(memory.category) : null;
-                return (
-                  <button
-                    key={date}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => onSelectDate(active ? null : date)}
-                    title={memory ? `${memory.title} — ${memory.source}` : date}
-                    className={`group inline-flex items-center gap-2 rounded-xl border px-2.5 py-1.5 text-[12px] font-medium transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-700/40 ${
-                      active
-                        ? "border-brand-700 bg-brand-700 text-white shadow-[0_8px_18px_-10px_rgba(4,120,87,0.7)]"
-                        : "border-stone-200 bg-white text-stone-700 hover:-translate-y-0.5 hover:border-brand-300 hover:shadow-sm"
-                    }`}
-                  >
-                    {style && (
-                      <span
-                        className={`h-1.5 w-1.5 rounded-full ${active ? "bg-white" : style.dot}`}
-                      />
-                    )}
-                    <span className="font-mono tnum">{date}</span>
-                    {memory && style && (
-                      <span
-                        className={`text-[10.5px] font-normal ${
-                          active ? "text-brand-100" : "text-stone-400"
-                        }`}
-                      >
-                        {style.label}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          ) : (
-            <div className="mt-2.5 flex items-start gap-2 rounded-xl border border-dashed border-amber-300/80 bg-amber-50/50 px-3 py-2.5 text-[12px] leading-relaxed text-amber-900">
-              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" />
-              <span>
-                <span className="font-medium">No memory cited.</span>{" "}
-                {stateless
-                  ? "Stateless mode never consulted the memory bank — there is no contract, exception or delivery history behind this verdict."
-                  : "No matching vendor memories were recalled, so this verdict rests on invoice arithmetic alone."}
-              </span>
-            </div>
+          {evidenceDates.length > 0 && (
+            <span className="text-[11px] text-stone-400">
+              click a date to inspect the memory card →
+            </span>
           )}
         </div>
 
-        {/* Reflection */}
-        {result.reflection && (
-          <details className="group mt-3.5 rounded-xl border border-stone-200 bg-stone-50/60 px-3.5 py-2.5">
-            <summary className="flex cursor-pointer list-none items-center gap-2 text-[12px] font-medium text-stone-700 [&::-webkit-details-marker]:hidden">
-              <Sparkles className="h-3.5 w-3.5 text-brand-700" />
-              Hindsight reflection on this vendor
-              <ChevronDown className="ml-auto h-3.5 w-3.5 text-stone-400 transition-transform duration-200 group-open:rotate-180" />
-            </summary>
-            <div className="scroll-slim mt-2 max-h-56 overflow-y-auto whitespace-pre-wrap pr-1 text-[12.5px] leading-relaxed text-stone-600">
-              {result.reflection}
-            </div>
-          </details>
+        {evidenceDates.length > 0 ? (
+          <div className="stagger mt-2.5 flex flex-wrap gap-1.5">
+            {evidenceDates.map((date) => {
+              const active = selectedDate === date;
+              const memory = cited.find((item) => item.date === date);
+              const style = memory ? categoryStyle(memory.category) : null;
+              return (
+                <button
+                  key={date}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => onSelectDate(date)}
+                  title={memory ? `${memory.title} — ${memory.source}` : date}
+                  className={`group inline-flex items-center gap-2 rounded-full border px-2.5 py-1.5 text-[12px] font-medium transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-700/40 ${
+                    active
+                      ? "border-brand-700 bg-brand-700 text-white shadow-[0_8px_18px_-10px_rgba(4,120,87,0.7)]"
+                      : "border-stone-200 bg-white text-stone-700 hover:-translate-y-0.5 hover:border-brand-300 hover:shadow-sm"
+                  }`}
+                >
+                  {style && (
+                    <span className={`h-1.5 w-1.5 rounded-full ${active ? "bg-white" : style.dot}`} />
+                  )}
+                  <span className="font-mono tnum">{date}</span>
+                  {memory && style && (
+                    <span
+                      className={`text-[10.5px] font-normal ${
+                        active ? "text-brand-100" : "text-stone-400"
+                      }`}
+                    >
+                      {style.label}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="mt-2.5 flex items-start gap-2 rounded-xl border border-dashed border-amber-300/80 bg-amber-50/50 px-3 py-2.5 text-[12px] leading-relaxed text-amber-900">
+            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" />
+            <span>
+              <span className="font-medium">No memory cited.</span>{" "}
+              {stateless
+                ? "Stateless mode never consulted the memory bank — there is no contract, exception or delivery history behind this verdict."
+                : "No matching vendor memories were recalled, so this verdict rests on invoice arithmetic alone."}
+            </span>
+          </div>
         )}
-      </section>
-    </>
+      </div>
+
+      {/* Reflection */}
+      {result.reflection && (
+        <details className="group mt-3.5 rounded-xl border border-stone-200 bg-stone-50/60 px-3.5 py-2.5">
+          <summary className="flex cursor-pointer list-none items-center gap-2 text-[12px] font-medium text-stone-700 [&::-webkit-details-marker]:hidden">
+            <Sparkles className="h-3.5 w-3.5 text-brand-700" />
+            Hindsight reflection on this vendor
+            <ChevronDown className="ml-auto h-3.5 w-3.5 text-stone-400 transition-transform duration-200 group-open:rotate-180" />
+          </summary>
+          <div className="scroll-slim mt-2 max-h-56 overflow-y-auto whitespace-pre-wrap pr-1 text-[12.5px] leading-relaxed text-stone-600">
+            {result.reflection}
+          </div>
+        </details>
+      )}
+    </section>
   );
 }
 
@@ -481,11 +543,7 @@ function CounterfactualCard({
   if (!counter) return null;
   const blindSpot = counter.decision === "hold";
   return (
-    <section
-      className={`card overflow-hidden ${
-        blindSpot ? "border-amber-300/80" : "border-brand-200"
-      }`}
-    >
+    <section className={`card overflow-hidden ${blindSpot ? "border-amber-300/80" : "border-brand-200"}`}>
       <div
         className={`flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between ${
           blindSpot
@@ -507,7 +565,7 @@ function CounterfactualCard({
             <div className={`eyebrow ${blindSpot ? "text-amber-800/80" : "text-brand-800/80"}`}>
               {blindSpot ? "What the LLM missed without memory" : "Hindsight memory agrees"}
             </div>
-            <h3 className="mt-0.5 font-display text-[19px] font-semibold leading-snug tracking-[-0.01em] text-ink">
+            <h3 className="mt-0.5 font-display text-[18px] font-semibold leading-snug tracking-[-0.01em] text-ink">
               {blindSpot ? (
                 <>
                   With Hindsight: {counter.verdict_label} ·{" "}
@@ -540,7 +598,11 @@ function CounterfactualCard({
             )}
           </div>
         </div>
-        <button type="button" onClick={onRerunHindsight} className="btn-primary shrink-0 self-start sm:self-center">
+        <button
+          type="button"
+          onClick={onRerunHindsight}
+          className="btn-primary shrink-0 self-start sm:self-center"
+        >
           <Brain className="h-4 w-4" />
           Re-run with Hindsight
         </button>
@@ -553,10 +615,6 @@ function CounterfactualCard({
 // Findings
 // ---------------------------------------------------------------------------
 
-function toneChip(tone: string): string {
-  return toneStyle(tone).chip;
-}
-
 function FindingsCard({ findings }: { findings: Finding[] }) {
   const counts = findings.reduce<Record<string, number>>((acc, finding) => {
     acc[finding.tone] = (acc[finding.tone] || 0) + 1;
@@ -566,9 +624,9 @@ function FindingsCard({ findings }: { findings: Finding[] }) {
   const warningCount = counts.warning || 0;
 
   return (
-    <section className="card flex h-full flex-col p-5">
-      <div className="flex items-center gap-2.5">
-        <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-stone-200 bg-stone-50 text-stone-700">
+    <section className="card p-5 sm:p-6">
+      <div className="flex flex-wrap items-center gap-2.5">
+        <span className="icon-tile">
           <Gavel className="h-4 w-4" />
         </span>
         <div>
@@ -611,7 +669,7 @@ function FindingsCard({ findings }: { findings: Finding[] }) {
                   {finding.label}
                 </p>
                 {finding.memory_id && (
-                  <div className="mt-0.5 font-mono text-[10px] text-stone-400">
+                  <div className="mt-0.5 truncate font-mono text-[10px] text-stone-400">
                     {finding.memory_id}
                   </div>
                 )}
@@ -762,9 +820,9 @@ function ContractMathCard({ result }: { result: InvoiceResult }) {
   };
 
   return (
-    <section className="card flex h-full flex-col p-5">
-      <div className="flex items-center gap-2.5">
-        <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-stone-200 bg-stone-50 text-stone-700">
+    <section className="card p-5 sm:p-6">
+      <div className="flex flex-wrap items-center gap-2.5">
+        <span className="icon-tile">
           <Scale className="h-4 w-4" />
         </span>
         <div>
@@ -779,7 +837,7 @@ function ContractMathCard({ result }: { result: InvoiceResult }) {
       </div>
 
       {stateless ? (
-        <div className="mt-3.5 flex flex-1 flex-col items-start justify-center rounded-xl border border-dashed border-amber-300/80 bg-amber-50/40 px-4 py-6">
+        <div className="mt-3.5 flex flex-col items-start justify-center rounded-xl border border-dashed border-amber-300/80 bg-amber-50/40 px-4 py-6">
           <div className="flex items-center gap-2 text-[12.5px] font-semibold text-amber-900">
             <AlertTriangle className="h-4 w-4 text-amber-600" />
             Contract math skipped
@@ -795,8 +853,8 @@ function ContractMathCard({ result }: { result: InvoiceResult }) {
         </div>
       ) : (
         <>
-          <div className="mt-3.5 overflow-hidden rounded-xl border border-stone-200">
-            <table className="w-full text-left text-[12.5px]">
+          <div className="mt-3.5 overflow-x-auto rounded-xl border border-stone-200">
+            <table className="w-full min-w-[420px] text-left text-[12.5px]">
               <thead className="bg-stone-50/80 text-[10px] uppercase tracking-[0.12em] text-stone-400">
                 <tr>
                   <th className="px-3 py-2 font-semibold">Component</th>
@@ -877,6 +935,22 @@ function ContractMathCard({ result }: { result: InvoiceResult }) {
 }
 
 // ---------------------------------------------------------------------------
+// Workspace tabs
+// ---------------------------------------------------------------------------
+
+const WORKSPACE_TABS: Array<{
+  id: WorkspaceTab;
+  label: string;
+  short: string;
+  icon: typeof Quote;
+}> = [
+  { id: "overview", label: "Overview", short: "Overview", icon: Quote },
+  { id: "math", label: "Contract math", short: "Math", icon: Scale },
+  { id: "email", label: "Dispute email", short: "Email", icon: Mail },
+  { id: "trace", label: "Tool trace", short: "Tools", icon: Terminal },
+];
+
+// ---------------------------------------------------------------------------
 // Center panel
 // ---------------------------------------------------------------------------
 
@@ -894,6 +968,15 @@ export default function CenterPanel({
   error,
   onRetry,
 }: CenterPanelProps) {
+  const [tab, setTab] = useState<WorkspaceTab>("overview");
+
+  const hasEmail = Boolean(result?.email_draft);
+  const effectiveTab: WorkspaceTab = tab === "email" && !hasEmail ? "overview" : tab;
+
+  useEffect(() => {
+    if (tab === "email" && !hasEmail) setTab("overview");
+  }, [tab, hasEmail]);
+
   if (execution) {
     return (
       <ProcessingState
@@ -932,6 +1015,12 @@ export default function CenterPanel({
 
   const steps: ToolStep[] = result.tool_execution_log || [];
   const blindSpot = result.mode === "stateless" && result.counterfactual?.decision === "hold";
+  const emailPending = Boolean(
+    result.email_draft && result.requires_approval && !emailApproved && !emailHeld,
+  );
+  const availableTabs = WORKSPACE_TABS.filter((item) => item.id !== "email" || hasEmail);
+  const lineCount = result.invoice.line_items?.length ?? 0;
+
   const errorBanner = error ? (
     <div
       role="alert"
@@ -941,48 +1030,46 @@ export default function CenterPanel({
       <div className="flex-1">
         <span className="font-semibold">The last action didn’t complete.</span> {error}
       </div>
-        <button
-          type="button"
-          onClick={onRetry}
-          className="btn-ghost shrink-0 border-rose-200 px-2.5 py-1 text-[12px] text-rose-800 hover:bg-white"
-        >
-          Retry
-        </button>
+      <button
+        type="button"
+        onClick={onRetry}
+        className="btn-ghost shrink-0 border-rose-200 px-2.5 py-1 text-[12px] text-rose-800 hover:bg-white"
+      >
+        Retry
+      </button>
     </div>
   ) : null;
 
   return (
     <div className="space-y-4">
       {errorBanner}
-      <VerdictBanner result={result} selectedDate={selectedDate} onSelectDate={onSelectDate} />
+
+      <VerdictHero result={result} />
 
       {result.mode === "stateless" && (
         <CounterfactualCard result={result} onRerunHindsight={onRerunHindsight} />
       )}
 
-      <div className="grid gap-4 2xl:grid-cols-2">
-        <FindingsCard findings={result.findings || []} />
-        <ContractMathCard result={result} />
-      </div>
-
-      {result.email_draft && (
-        <EmailDraft
-          key={`${result.invoice.invoice_id}-${result.mode}-${result.email_draft.created_at || ""}`}
-          email={result.email_draft}
-          followup={result.followup}
-          requiresApproval={Boolean(result.requires_approval)}
-          approved={emailApproved}
-          held={emailHeld}
-          autoPilot={!result.requires_approval}
-          onApprove={onApproveEmail}
-          onHold={onHoldEmail}
-        />
+      {blindSpot && result.counterfactual && (
+        <section className="flex items-start gap-2.5 rounded-2xl border border-dashed border-amber-300/80 bg-amber-50/40 px-4 py-3 text-[12px] leading-relaxed text-stone-700">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+          <span>
+            <span className="font-semibold text-stone-900">Why this happened:</span> the stateless
+            run only saw{" "}
+            {lineCount > 0
+              ? `${lineCount} line item${lineCount === 1 ? "" : "s"} adding up to `
+              : "an invoice for "}
+            <span className="font-mono font-medium tnum">{formatINR(result.invoice.amount)}</span> —
+            no contract, no exception history, no prior invoices. {result.counterfactual.summary}{" "}
+            Flip the memory toggle or hit “Re-run with Hindsight”.
+          </span>
+        </section>
       )}
 
       {!result.email_draft && result.decision === "approve" && result.mode === "hindsight" && (
-        <section className="flex flex-col items-start justify-between gap-3 rounded-2xl border border-brand-200/80 bg-gradient-to-r from-brand-50 via-white to-white px-5 py-4 sm:flex-row sm:items-center">
+        <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-brand-200/80 bg-gradient-to-r from-brand-50 via-white to-white px-5 py-3.5">
           <div className="flex items-start gap-3">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-brand-200 bg-white text-brand-700">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-brand-200 bg-white text-brand-700">
               <Check className="h-4 w-4" />
             </span>
             <div>
@@ -1001,20 +1088,79 @@ export default function CenterPanel({
         </section>
       )}
 
-      {blindSpot && result.counterfactual && (
-        <section className="flex items-start gap-2.5 rounded-2xl border border-dashed border-amber-300/80 bg-amber-50/40 px-4 py-3 text-[12px] leading-relaxed text-stone-700">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
-          <span>
-            <span className="font-semibold text-stone-900">Why this happened:</span> the stateless
-            run saw three line items that add up to{" "}
-            <span className="font-mono font-medium tnum">{formatINR(result.invoice.amount)}</span>.
-            It had no way to know October’s surcharge exception expired, or that the ₹8,000 SLA credit
-            was supposed to be subtracted. Flip the memory toggle or hit “Re-run with Hindsight”.
-          </span>
-        </section>
-      )}
+      {/* Detail tabs */}
+      <div
+        role="tablist"
+        aria-label="Verdict details"
+        className="scroll-slim flex items-center gap-1 overflow-x-auto rounded-2xl border border-stone-200/80 bg-white p-1.5 shadow-card"
+      >
+        {availableTabs.map((item) => {
+          const Icon = item.icon;
+          const active = effectiveTab === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setTab(item.id)}
+              className={`inline-flex flex-none items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-2 text-[12.5px] font-medium transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-700/40 sm:flex-1 ${
+                active
+                  ? "bg-brand-700 text-white shadow-[0_10px_22px_-14px_rgba(4,120,87,0.8)]"
+                  : "text-stone-600 hover:bg-stone-100 hover:text-ink"
+              }`}
+            >
+              <Icon className={`h-3.5 w-3.5 ${active ? "text-brand-100" : "text-stone-400"}`} />
+              <span className="sm:hidden">{item.short}</span>
+              <span className="hidden sm:inline">{item.label}</span>
+              {item.id === "email" && emailPending && (
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    active ? "bg-amber-200" : "animate-pulse-soft bg-amber-500"
+                  }`}
+                  title="Email awaits your approval"
+                />
+              )}
+              {item.id === "trace" && (
+                <span
+                  className={`rounded-full px-1.5 text-[10px] font-semibold leading-4 tnum ${
+                    active ? "bg-white/20 text-white" : "bg-stone-100 text-stone-600"
+                  }`}
+                >
+                  {steps.length}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
 
-      <ToolTimeline steps={steps} visibleCount={visibleSteps} durationMs={result.duration_ms} />
+      {/* Tab content */}
+      <div key={effectiveTab} role="tabpanel" className="animate-fade-up">
+        {effectiveTab === "overview" && (
+          <div className="space-y-4">
+            <ReasoningCard result={result} selectedDate={selectedDate} onSelectDate={onSelectDate} />
+            <FindingsCard findings={result.findings || []} />
+          </div>
+        )}
+        {effectiveTab === "math" && <ContractMathCard result={result} />}
+        {effectiveTab === "email" && result.email_draft && (
+          <EmailDraft
+            key={`${result.invoice.invoice_id}-${result.mode}-${result.email_draft.created_at || ""}`}
+            email={result.email_draft}
+            followup={result.followup}
+            requiresApproval={Boolean(result.requires_approval)}
+            approved={emailApproved}
+            held={emailHeld}
+            autoPilot={!result.requires_approval}
+            onApprove={onApproveEmail}
+            onHold={onHoldEmail}
+          />
+        )}
+        {effectiveTab === "trace" && (
+          <ToolTimeline steps={steps} visibleCount={visibleSteps} durationMs={result.duration_ms} />
+        )}
+      </div>
     </div>
   );
 }

@@ -24,15 +24,15 @@ const mono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "PayGuard AI — Autonomous Accounts Payable & Vendor Dispute Agent",
+  title: "VendorTrace — Autonomous Accounts Payable & Vendor Dispute Agent",
   description:
-    "PayGuard AI remembers contracts, one-time exceptions, paid invoices and delivery credits with Hindsight, catches overcharges before payment, and drafts vendor dispute emails on its own.",
+    "VendorTrace remembers contracts, one-time exceptions, paid invoices and delivery credits with Hindsight, catches overcharges before payment, and drafts vendor dispute emails on its own.",
   keywords: [
     "accounts payable",
     "vendor dispute",
     "Hindsight memory",
     "agentic AI",
-    "PayGuard AI",
+    "VendorTrace",
   ],
 };
 

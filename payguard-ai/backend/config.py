@@ -1,4 +1,4 @@
-"""Configuration for PayGuard AI.
+"""Configuration for VendorTrace.
 
 All values come from environment variables (or ``backend/.env``).  The app is
 deliberately usable with *zero* credentials: if Hindsight or Groq keys are

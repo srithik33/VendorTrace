@@ -48,68 +48,69 @@ export default function ScenarioCard({
       onClick={onRun}
       disabled={disabled || running}
       aria-pressed={active}
-      title={`Run invoice #${scenario.invoice_id} through PayGuard`}
-      className={`group relative w-full overflow-hidden rounded-2xl border bg-white p-3.5 pl-4 text-left transition-all duration-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-700/40 disabled:cursor-not-allowed ${
+      title={`Run invoice #${scenario.invoice_id} through VendorTrace`}
+      className={`group relative w-full rounded-xl border p-3 text-left transition-all duration-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-700/40 disabled:cursor-not-allowed ${
         active
-          ? "border-brand-700/35 shadow-glow"
-          : `${tone.ring} hover:-translate-y-0.5 hover:shadow-lift`
+          ? "border-brand-600/45 bg-brand-50/40 shadow-[0_10px_26px_-18px_rgba(4,120,87,0.55)]"
+          : "border-stone-200/80 bg-white hover:-translate-y-0.5 hover:border-stone-300 hover:shadow-lift"
       } ${disabled && !running ? "opacity-60" : ""}`}
     >
-      <span className={`absolute inset-y-3 left-0 w-1 rounded-r-full ${tone.bar}`} />
-
-      <div className="flex items-center justify-between gap-2">
-        <span className={`chip ${tone.badge}`}>
-          Scenario {scenario.id}
-          <span className="opacity-50">·</span>
-          <span className="font-normal">{scenario.tag}</span>
+      <div className="flex items-start gap-2.5">
+        <span
+          className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border font-mono text-[12.5px] font-semibold ${tone.badge}`}
+        >
+          {scenario.id}
         </span>
-        {running ? (
-          <Loader className="h-4 w-4 shrink-0 text-brand-700" />
-        ) : (
-          <span
-            className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border transition-all ${
-              active
-                ? "border-brand-700 bg-brand-700 text-white"
-                : "border-stone-200 bg-white text-stone-400 group-hover:border-brand-300 group-hover:text-brand-700"
-            }`}
-          >
-            {active && result ? <Check className="h-3 w-3" /> : <ArrowRight className="h-3 w-3" />}
-          </span>
-        )}
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="truncate font-display text-[15.5px] font-semibold leading-tight tracking-[-0.01em] text-ink">
+              {scenario.label}
+            </h3>
+            {running ? (
+              <Loader className="h-4 w-4 shrink-0 text-brand-700" />
+            ) : (
+              <span
+                className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border transition-all duration-200 ${
+                  active
+                    ? "border-brand-700 bg-brand-700 text-white"
+                    : "border-stone-200 bg-white text-stone-400 group-hover:border-brand-300 group-hover:text-brand-700"
+                }`}
+              >
+                {active && result ? <Check className="h-3 w-3" /> : <ArrowRight className="h-3 w-3" />}
+              </span>
+            )}
+          </div>
+          <div className="mt-0.5 truncate text-[11px] font-medium text-stone-500">
+            {scenario.tag}
+          </div>
+        </div>
       </div>
 
-      <h3 className="mt-2 font-display text-[17px] font-semibold leading-snug tracking-[-0.01em] text-ink">
-        {scenario.label}
-      </h3>
-      <p className="mt-1 text-[12.5px] leading-relaxed text-stone-600">{scenario.blurb}</p>
+      <p className="mt-2 line-clamp-2 text-[12px] leading-relaxed text-stone-600">
+        {scenario.blurb}
+      </p>
 
-      <div className="mt-3 flex items-end justify-between gap-2 border-t border-dashed border-stone-200 pt-2.5">
-        <div>
-          <div className="font-mono text-[15px] font-semibold tnum text-ink">
-            {formatINR(scenario.amount)}
-          </div>
-          <div className="mt-0.5 text-[11px] text-stone-500">
-            Invoice #{scenario.invoice_id}
-          </div>
-        </div>
-        <div className="text-right">
-          <div className={`chip ${tone.badge}`}>{scenario.expected}</div>
-          {scenario.exposure_inr > 0 ? (
-            <div className="mt-1 text-[11px] text-stone-500">
-              exposure{" "}
-              <span className="font-medium tnum text-stone-700">
-                {formatINR(scenario.exposure_inr)}
-              </span>
-            </div>
-          ) : (
-            <div className="mt-1 text-[11px] text-stone-500">no variance</div>
-          )}
-        </div>
+      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-t border-dashed border-stone-200/80 pt-2">
+        <span className="font-mono text-[13px] font-semibold tnum text-ink">
+          {formatINR(scenario.amount)}
+        </span>
+        <span className={`chip px-2 py-0.5 text-[10px] ${tone.badge}`}>{scenario.expected}</span>
+      </div>
+      <div className="mt-1 flex items-center justify-between text-[10.5px] text-stone-500">
+        <span className="font-mono">#{scenario.invoice_id}</span>
+        {scenario.exposure_inr > 0 ? (
+          <span>
+            exposure{" "}
+            <span className="font-medium tnum text-stone-700">{formatINR(scenario.exposure_inr)}</span>
+          </span>
+        ) : (
+          <span>no variance</span>
+        )}
       </div>
 
       {resultLine && (
         <div
-          className={`mt-2.5 flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11.5px] font-medium animate-fade-in ${resultTone}`}
+          className={`mt-2.5 flex animate-fade-in items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-medium ${resultTone}`}
         >
           <Clock className="h-3 w-3 shrink-0" />
           <span>{resultLine}</span>

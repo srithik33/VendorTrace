@@ -1,4 +1,4 @@
-"""End-to-end API tests for PayGuard AI (offline fallback mode)."""
+"""End-to-end API tests for VendorTrace (offline fallback mode)."""
 
 from __future__ import annotations
 
@@ -56,7 +56,7 @@ def test_health_and_status(client: TestClient):
     assert health["memory_live"] is False
 
     status = client.get("/api/status").json()
-    assert status["app"]["name"] == "PayGuard AI"
+    assert status["app"]["name"] == "VendorTrace"
     assert status["memory"]["provider"] == "fallback"
     assert status["stats"]["memories"] == 4
     assert status["stats"]["scenarios"] == 3

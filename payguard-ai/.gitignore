@@ -16,4 +16,5 @@ __pycache__/
 backend/data/
 frontend/.next/
 frontend/out/
+*.tsbuildinfo
 *.log

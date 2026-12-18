@@ -1,8 +1,8 @@
-# PayGuard AI
+# VendorTrace
 
 **Autonomous Accounts Payable & Vendor Dispute Agent** — built for HackwithHyderabad 4.0.
 
-PayGuard AI reviews vendor invoices against **longitudinal memory** of contracts, one-time exceptions, paid invoices, delivery credits and human-taught rules using **Hindsight** (retain / recall / reflect). When an invoice overcharges, the agent **holds payment**, explains the variance with dated evidence, drafts a dispute email citing those dates, and schedules a 72-hour escalation follow-up. When an invoice is clean, it approves it straight through.
+VendorTrace reviews vendor invoices against **longitudinal memory** of contracts, one-time exceptions, paid invoices, delivery credits and human-taught rules using **Hindsight** (retain / recall / reflect). When an invoice overcharges, the agent **holds payment**, explains the variance with dated evidence, drafts a dispute email citing those dates, and schedules a 72-hour escalation follow-up. When an invoice is clean, it approves it straight through.
 
 A **Stateless LLM** toggle shows the contrast: without memory, the same model sees three line items that add up and blindly approves the bad invoice.
 
@@ -19,7 +19,7 @@ payguard-ai/
 │   ├── requirements.txt / requirements-dev.txt
 │   └── .env.example
 └── frontend/                Next.js 16 · React 19 · TypeScript · Tailwind CSS
-    ├── app/page.tsx         Three-panel workspace + state orchestration
+    ├── app/page.tsx         Workspace orchestration, responsive layout, memory drawer, toasts
     ├── components/          TopBar, LeftPanel, ScenarioCard, CustomInvoiceForm,
     │                        RuleLearner, CenterPanel, ProcessingState, ToolTimeline,
     │                        EmailDraft, MemoryBank, icons
@@ -50,7 +50,7 @@ Four memories are seeded into the memory bank on first start:
 
 ### Live rule learning
 
-Type a rule in plain English (or click a suggestion) in **Teach PayGuard a rule**. The rule is parsed into structured effects and **retained as a new Hindsight memory**, then applied on the very next invoice and cited like any other memory:
+Type a rule in plain English (or click a suggestion) in **Teach VendorTrace a rule**. The rule is parsed into structured effects and **retained as a new Hindsight memory**, then applied on the very next invoice and cited like any other memory:
 
 - `Approve 5% peak-season surcharge for Apex Logistics in December 2026` → allows **₹8,000** of the surcharge (5% of base). Scenario A variance drops from ₹38,000 to **₹30,000**; rule date `2026-12-17` joins the evidence.
 - `Approve the ₹22,000 December fuel surcharge and apply the ₹8,000 SLA credit for Apex Logistics` → Scenario A flips to **AUTO-APPROVED**, correcting the credit direction (₹16,000 swing).
@@ -177,12 +177,12 @@ Body optional. Deletes all bank memories, retains the four seeds, returns `{ ok,
 
 ## Frontend
 
-Cream `#FAF9F6` canvas, white cards, emerald `#047857` brand, Fraunces display + Inter UI + JetBrains Mono for numbers — an editorial B2B finance workspace, three panels on desktop (`xl` ≥ 1280px) and stacked on smaller screens:
+Cream `#FAF9F6` canvas, white cards, emerald `#047857` brand, Fraunces display + Inter UI + JetBrains Mono for numbers — an editorial B2B finance workspace designed verdict-first so the answer is visible in the first viewport at every screen size:
 
-- **Top bar** — brand, `Stateless LLM` / `Hindsight Memory` and `Auto-Pilot` / `Approve Before Sending` toggles (changing either re-runs the active invoice immediately), provider chips, **Reset demo**. Only one segmented control moves at a time to keep the contrast deliberate.
-- **Left panel** — payables queue with three scenario cards (each shows its latest result and total "at risk"), **Custom invoice** form (editable line items with auto-synced total, vendor presets, invoice date), and the **Teach PayGuard a rule** learner with suggestion chips, category selector and live effect description.
-- **Center panel** — animated processing state while the agent works (recall → reflect → contract math → tools), verdict banner (rose hold, emerald approve, amber blind approval in stateless mode), INR saved/exposure, reasoning, clickable evidence date pills, collapsible Hindsight reflection, findings, **Billed vs entitled** contract-math ledger, expandable dispute email with copy / approve / keep-as-draft, and a tool-call timeline that reveals steps one by one with expandable JSON arguments. Stateless runs add a counterfactual card with **Re-run with Hindsight**.
-- **Right panel** — chronological **Apex Logistics memory bank**: cited memories highlighted, evidence pill clicks scroll & pulse the matching card, "Cited only" filter, category legend and Live/Fallback provider footer.
+- **Compact sticky top bar** — VendorTrace brand, `Stateless LLM` / `Hindsight Memory` and `Auto-Pilot` / `Approve Before Sending` segmented controls (changing either re-runs the active invoice immediately), live provider chips and **Reset demo**. Wraps to a second row on narrow screens instead of pushing content down.
+- **Left workspace rail** — an Apex Logistics payables queue with three scenario cards (each shows its latest result and the total "at risk"), a **Custom** invoice tab (editable line items with auto-synced total, vendor presets, invoice date) and a **Teach rule** tab with suggestion chips, category selector and live effect description. On mobile, a horizontal invoice switcher above the verdict keeps one-tap scenario access while the full rail sits below the workspace.
+- **Verdict-first workspace** — the agent verdict hero is always at the top (rose hold, emerald approve, amber blind approval in stateless mode) with saved/exposure headline, confidence meter and three key figures. Below it: a stateless counterfactual card with **Re-run with Hindsight**, a "no dispute needed" notice for clean invoices, and a tabbed detail area for **Overview** (reasoning, clickable evidence date pills, collapsible Hindsight reflection, findings), **Contract math** (billed vs entitled ledger), **Dispute email** (copy, approve & dispatch / keep as draft, 72h escalation timer) and **Tool trace** (steps revealed one by one with expandable JSON arguments). Processing shows a staged recall → reflect → act animation.
+- **Memory bank** — chronological Apex Logistics timeline with cited memories highlighted, evidence-pill clicks highlight and scroll the matching card, "Cited only" filter and category legend. It is a persistent sticky right column on wide screens (≥1360px) and a slide-over drawer opened from the workspace toolbar or automatically when an evidence date is clicked on smaller screens, so it never crowds the verdict.
 
 ### Run locally
 
@@ -226,7 +226,7 @@ npm run dev          # http://localhost:3000
 `/api/*` is rewritten to `BACKEND_URL` (default `http://127.0.0.1:8000`). To run on another port or talk to a remote backend:
 
 ```powershell
-$env:BACKEND_URL = "https://payguard-api.onrender.com"
+$env:BACKEND_URL = "https://vendortrace-api.onrender.com"
 npm run dev -- -p 3001
 ```
 

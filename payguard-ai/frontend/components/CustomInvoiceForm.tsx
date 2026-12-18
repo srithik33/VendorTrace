@@ -262,7 +262,7 @@ export default function CustomInvoiceForm({
       {mismatch && (
         <p className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11.5px] leading-relaxed text-amber-800">
           Total differs from line items by{" "}
-          <span className="font-semibold tnum">{formatINR(amountValue - lineSum)}</span>. PayGuard
+          <span className="font-semibold tnum">{formatINR(amountValue - lineSum)}</span>. VendorTrace
           will flag the arithmetic gap instead of silently approving it.
         </p>
       )}
@@ -278,12 +278,8 @@ export default function CustomInvoiceForm({
 
       <button type="submit" disabled={loading || disabled} className="btn-primary w-full">
         {loading ? <Loader className="h-4 w-4" /> : <Sparkles className="h-4 w-4" />}
-        {loading ? "Running agent…" : "Run PayGuard on this invoice"}
+        {loading ? "Running agent…" : "Run VendorTrace on this invoice"}
       </button>
-      <p className="text-center text-[11px] leading-relaxed text-stone-500">
-        Apex Logistics invoices are checked against MSA-2026-09. Other vendors clear on
-        arithmetic alone unless a matching memory exists.
-      </p>
     </form>
   );
 }

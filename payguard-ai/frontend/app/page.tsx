@@ -10,9 +10,12 @@ import {
   AlertTriangle,
   Check,
   Info,
+  Layers,
   Loader,
+  Plus,
   RotateCcw,
   ShieldCheck,
+  Wand2,
   X,
 } from "@/components/icons";
 import { api, ApiError } from "@/lib/api";
@@ -42,6 +45,8 @@ interface RunOptions {
   autoPilot: boolean;
 }
 
+const WIDE_QUERY = "(min-width: 1360px)";
+
 function invoiceFromScenario(scenario: Scenario, mode: MemoryMode, autoPilot: boolean): InvoiceInput {
   return {
     invoice_id: scenario.invoice_id,
@@ -58,6 +63,22 @@ function errorMessage(error: unknown): string {
   if (error instanceof ApiError) return error.message;
   if (error instanceof Error) return error.message;
   return "Something went wrong. Please try again.";
+}
+
+/** Tracks a CSS media query so the memory bank can switch between a persistent
+ *  column (wide screens) and a slide-over drawer. */
+function useMediaQuery(query: string): boolean {
+  const [matches, setMatches] = useState(false);
+
+  useEffect(() => {
+    const mql = window.matchMedia(query);
+    const update = () => setMatches(mql.matches);
+    update();
+    mql.addEventListener("change", update);
+    return () => mql.removeEventListener("change", update);
+  }, [query]);
+
+  return matches;
 }
 
 export default function HomePage() {
@@ -90,6 +111,11 @@ export default function HomePage() {
   const [resetting, setResetting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Layout — memory bank as a drawer below 1360px, persistent column above
+  const wide = useMediaQuery(WIDE_QUERY);
+  const [memoryOpen, setMemoryOpen] = useState(false);
+  const railRef = useRef<HTMLDivElement | null>(null);
+
   // Toast
   const [toast, setToast] = useState<Toast | null>(null);
 
@@ -115,6 +141,26 @@ export default function HomePage() {
       if (toastTimer.current) window.clearTimeout(toastTimer.current);
     };
   }, []);
+
+  // Close the drawer whenever the layout becomes wide enough for the persistent column.
+  useEffect(() => {
+    if (wide) setMemoryOpen(false);
+  }, [wide]);
+
+  // Drawer niceties: Escape closes it and the page behind it does not scroll.
+  useEffect(() => {
+    if (wide || !memoryOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMemoryOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [wide, memoryOpen]);
 
   // ------------------------------------------------------------------
   // Boot: load the memory timeline + scenarios
@@ -222,7 +268,7 @@ export default function HomePage() {
           showToast(
             "info",
             "Stateless run approved a bad invoice",
-            `Without memory, ${response.invoice.invoice_id} cleared with ${response.counterfactual.summary}`,
+            `Without memory, ${response.invoice.invoice_id} cleared. ${response.counterfactual.summary}`,
           );
         }
       } catch (err) {
@@ -452,6 +498,7 @@ export default function HomePage() {
       setActiveScenario(null);
       setActiveKey(null);
       setSelectedDate(null);
+      setMemoryOpen(false);
       setEmailApproved(false);
       setEmailHeld(false);
       setLeftTab("queue");
@@ -500,6 +547,32 @@ export default function HomePage() {
   }, [showToast]);
 
   // ------------------------------------------------------------------
+  // Memory bank spotlight
+  // ------------------------------------------------------------------
+  const handleSelectDate = useCallback(
+    (date: string | null) => {
+      if (date === null) {
+        setSelectedDate(null);
+        return;
+      }
+      if (selectedDate === date && (wide || memoryOpen)) {
+        setSelectedDate(null);
+        return;
+      }
+      setSelectedDate(date);
+      if (!wide) setMemoryOpen(true);
+    },
+    [selectedDate, wide, memoryOpen],
+  );
+
+  const handleOpenRail = useCallback((tab: LeftTab) => {
+    setLeftTab(tab);
+    window.requestAnimationFrame(() => {
+      railRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  }, []);
+
+  // ------------------------------------------------------------------
   // Derived values
   // ------------------------------------------------------------------
   const busy = execution !== null || resetting;
@@ -523,10 +596,13 @@ export default function HomePage() {
         <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-brand-700 text-white shadow-[0_18px_36px_-16px_rgba(4,120,87,0.8)]">
           <ShieldCheck className="h-7 w-7" />
         </div>
-        <div className="mt-4 font-display text-[26px] font-semibold tracking-[-0.01em] text-ink">
-          PayGuard <span className="italic text-brand-700">AI</span>
+        <div className="mt-4 font-display text-[28px] font-semibold tracking-[-0.02em] text-ink">
+          Vendor<span className="text-brand-700">Trace</span>
         </div>
-        <div className="mt-3 flex items-center gap-2 text-[12.5px] text-stone-500">
+        <div className="mt-1 text-[10.5px] font-semibold uppercase tracking-[0.18em] text-stone-400">
+          Accounts Payable · Vendor Disputes
+        </div>
+        <div className="mt-4 flex items-center gap-2 text-[12.5px] text-stone-500">
           <Loader className="h-4 w-4 text-brand-700" />
           Waking the memory bank…
         </div>
@@ -542,7 +618,7 @@ export default function HomePage() {
             <AlertTriangle className="h-6 w-6" />
           </div>
           <h1 className="mt-4 font-display text-[24px] font-semibold tracking-[-0.01em] text-ink">
-            Backend not reachable
+            VendorTrace backend not reachable
           </h1>
           <p className="mt-2 text-[13px] leading-relaxed text-stone-600">{bootError}</p>
           <pre className="mt-4 overflow-x-auto rounded-xl bg-stone-900 p-3.5 text-left font-mono text-[11.5px] leading-relaxed text-stone-100">
@@ -579,10 +655,13 @@ npm run dev -- -p 3001`}
         busy={busy}
       />
 
-      <main className="mx-auto max-w-[1680px] px-4 pb-14 pt-5 lg:px-6">
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[300px_minmax(0,1fr)] lg:gap-5 xl:grid-cols-[300px_minmax(0,1fr)_332px] 2xl:grid-cols-[344px_minmax(0,1fr)_384px]">
-          {/* Left — invoice queue, custom invoice, rule learner */}
-          <div className="order-1 min-w-0">
+      <main className="mx-auto max-w-[1520px] px-4 pb-12 pt-4 sm:px-6 lg:pt-5">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[300px_minmax(0,1fr)] lg:gap-5 min-[1360px]:grid-cols-[300px_minmax(0,1fr)_340px] min-[1500px]:grid-cols-[316px_minmax(0,1fr)_360px]">
+          {/* Left — payables queue, custom invoice, rule learner */}
+          <aside
+            ref={railRef}
+            className="scroll-slim order-2 min-w-0 scroll-mt-4 lg:order-1 lg:sticky lg:top-[108px] lg:max-h-[calc(100vh-124px)] lg:overflow-y-auto lg:scroll-mt-28 min-[1360px]:top-[68px] min-[1360px]:max-h-[calc(100vh-84px)]"
+          >
             <LeftPanel
               scenarios={scenarios}
               tab={leftTab}
@@ -599,16 +678,114 @@ npm run dev -- -p 3001`}
               ruleLoading={ruleLoading}
               onTeachRule={handleTeachRule}
             />
-          </div>
+          </aside>
 
-          {/* Center — verdict, reasoning, evidence, math, email, tools */}
-          <div className="order-2 min-w-0">
+          {/* Workspace — verdict, reasoning, evidence, math, email, tools */}
+          <div className="order-1 min-w-0 lg:order-2">
+            {/* Compact invoice switcher for small screens */}
+            <div className="no-scrollbar -mx-4 mb-2 flex gap-2 overflow-x-auto px-4 pb-1 lg:hidden">
+              {scenarios.map((scenario) => {
+                const active = activeKey === scenario.id;
+                const running = runningKey === scenario.id;
+                const scenarioResult = resultsByScenario[scenario.id] ?? null;
+                let dotClass = "";
+                if (scenarioResult) {
+                  if (scenarioResult.mode === "stateless") dotClass = "bg-amber-400";
+                  else if (scenarioResult.decision === "hold") dotClass = "bg-rose-400";
+                  else dotClass = "bg-emerald-400";
+                }
+                return (
+                  <button
+                    key={scenario.id}
+                    type="button"
+                    onClick={() => handleRunScenario(scenario)}
+                    disabled={busy || running}
+                    aria-pressed={active}
+                    title={`Run Scenario ${scenario.id} · #${scenario.invoice_id}`}
+                    className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-[12px] font-medium transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-700/40 disabled:cursor-not-allowed ${
+                      active
+                        ? "border-brand-700 bg-brand-700 text-white shadow-[0_8px_18px_-10px_rgba(4,120,87,0.8)]"
+                        : "border-stone-200 bg-white text-stone-700"
+                    } ${busy && !active ? "opacity-60" : ""}`}
+                  >
+                    {running ? (
+                      <Loader className={`h-3.5 w-3.5 ${active ? "text-white" : "text-brand-700"}`} />
+                    ) : (
+                      <span
+                        className={`font-mono text-[11px] font-semibold ${
+                          active ? "text-brand-100" : "text-stone-400"
+                        }`}
+                      >
+                        {scenario.id}
+                      </span>
+                    )}
+                    <span className="font-mono text-[11.5px]">{scenario.invoice_id}</span>
+                    {scenarioResult && !running && (
+                      <span className={`h-1.5 w-1.5 rounded-full ${dotClass}`} />
+                    )}
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                onClick={() => handleOpenRail("custom")}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-dashed border-stone-300 bg-white/70 px-3 py-1.5 text-[12px] font-medium text-stone-600 transition-colors hover:border-brand-300 hover:text-brand-800"
+              >
+                <Plus className="h-3.5 w-3.5" /> Custom
+              </button>
+              <button
+                type="button"
+                onClick={() => handleOpenRail("rule")}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-dashed border-stone-300 bg-white/70 px-3 py-1.5 text-[12px] font-medium text-stone-600 transition-colors hover:border-brand-300 hover:text-brand-800"
+              >
+                <Wand2 className="h-3.5 w-3.5" /> Teach rule
+              </button>
+            </div>
+
+            {/* Workspace toolbar */}
+            <div className="mb-2.5 flex min-h-[30px] items-center justify-between gap-2">
+              <div className="hidden min-w-0 items-center gap-2 text-[12px] text-stone-500 lg:flex">
+                <span className="eyebrow">
+                  {activeScenario
+                    ? `Scenario ${activeScenario.id}`
+                    : activeInvoice
+                      ? "Custom invoice"
+                      : "Workspace"}
+                </span>
+                {activeInvoice && (
+                  <>
+                    <span className="text-stone-300">·</span>
+                    <span className="truncate font-mono text-[12px] font-semibold text-stone-700">
+                      #{activeInvoice.invoice_id}
+                    </span>
+                  </>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setMemoryOpen(true)}
+                className="ml-auto inline-flex items-center gap-2 rounded-full border border-stone-200 bg-white px-3 py-1.5 text-[12px] font-medium text-stone-700 shadow-sm transition-colors hover:border-brand-300 hover:text-brand-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-700/40 min-[1360px]:hidden"
+              >
+                <Layers className="h-3.5 w-3.5 text-brand-700" />
+                Memory bank
+                <span className="rounded-full bg-stone-100 px-1.5 py-0.5 text-[10.5px] font-semibold leading-none tnum text-stone-600">
+                  {memories.length}
+                </span>
+                {citedIds.length > 0 && (
+                  <span className="rounded-full bg-brand-50 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-brand-800 ring-1 ring-brand-200">
+                    {citedIds.length} cited
+                  </span>
+                )}
+              </button>
+            </div>
+
             <CenterPanel
+              key={activeKey ?? "workspace"}
               result={result}
               execution={execution}
               visibleSteps={visibleSteps}
               selectedDate={selectedDate}
-              onSelectDate={setSelectedDate}
+              onSelectDate={handleSelectDate}
               emailApproved={emailApproved}
               emailHeld={emailHeld}
               onApproveEmail={handleApproveEmail}
@@ -619,23 +796,25 @@ npm run dev -- -p 3001`}
             />
           </div>
 
-          {/* Right — chronological memory bank */}
-          <aside className="order-3 min-w-0 lg:col-span-2 xl:col-span-1 xl:sticky xl:top-[86px] xl:self-start">
-            <MemoryBank
-              memories={memories}
-              memoryInfo={memoryInfo}
-              citedIds={citedIds}
-              activeDate={selectedDate}
-              hasResult={Boolean(result)}
-              loading={execution !== null}
-              onSelectDate={setSelectedDate}
-            />
-          </aside>
+          {/* Right — chronological memory bank (persistent on wide screens) */}
+          {wide && (
+            <aside className="order-3 sticky top-[68px] h-[calc(100vh-84px)] min-w-0">
+              <MemoryBank
+                memories={memories}
+                memoryInfo={memoryInfo}
+                citedIds={citedIds}
+                activeDate={selectedDate}
+                hasResult={Boolean(result)}
+                loading={execution !== null}
+                onSelectDate={handleSelectDate}
+              />
+            </aside>
+          )}
         </div>
 
         <footer className="mt-10 flex flex-col items-center gap-1 text-center text-[11px] leading-relaxed text-stone-400">
           <span>
-            PayGuard AI · autonomous accounts payable with Hindsight{" "}
+            VendorTrace · autonomous accounts payable with Hindsight{" "}
             <span className="font-mono text-[10.5px]">recall → reflect → retain</span>
           </span>
           <span>
@@ -645,9 +824,36 @@ npm run dev -- -p 3001`}
         </footer>
       </main>
 
+      {/* Memory bank drawer (below 1360px) */}
+      {!wide && memoryOpen && (
+        <div
+          className="fixed inset-0 z-50 flex justify-end"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Memory bank"
+        >
+          <div
+            className="absolute inset-0 animate-fade-in bg-ink/25 backdrop-blur-[2px]"
+            onClick={() => setMemoryOpen(false)}
+          />
+          <div className="relative z-10 flex h-full w-[min(440px,100vw)] animate-drawer-in flex-col bg-cream/95 p-2.5 shadow-2xl backdrop-blur-xl sm:p-3">
+            <MemoryBank
+              memories={memories}
+              memoryInfo={memoryInfo}
+              citedIds={citedIds}
+              activeDate={selectedDate}
+              hasResult={Boolean(result)}
+              loading={execution !== null}
+              onSelectDate={handleSelectDate}
+              onClose={() => setMemoryOpen(false)}
+            />
+          </div>
+        </div>
+      )}
+
       {/* Toast */}
       {toast && (
-        <div className="pointer-events-none fixed inset-x-0 bottom-5 z-50 flex justify-center px-4 sm:justify-end sm:px-6">
+        <div className="pointer-events-none fixed inset-x-0 bottom-5 z-[60] flex justify-center px-4 sm:justify-end sm:px-6">
           <div
             key={toast.id}
             role="status"

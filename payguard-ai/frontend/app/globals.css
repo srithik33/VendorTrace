@@ -9,14 +9,15 @@
 html {
   -webkit-text-size-adjust: 100%;
   scroll-behavior: smooth;
+  scroll-padding-top: 88px;
 }
 
 body {
   @apply bg-cream text-ink antialiased;
   font-feature-settings: "cv11", "ss01";
   background-image:
-    radial-gradient(1200px 520px at 12% -8%, rgba(4, 120, 87, 0.07), transparent 62%),
-    radial-gradient(900px 420px at 96% 4%, rgba(180, 83, 9, 0.05), transparent 58%);
+    radial-gradient(1100px 480px at 10% -10%, rgba(4, 120, 87, 0.06), transparent 62%),
+    radial-gradient(900px 420px at 98% 2%, rgba(180, 83, 9, 0.045), transparent 58%);
   background-attachment: fixed;
 }
 
@@ -30,7 +31,7 @@ body {
   }
 
   .eyebrow {
-    @apply text-[11px] font-semibold uppercase tracking-[0.18em] text-stone-500;
+    @apply text-[10.5px] font-semibold uppercase tracking-[0.18em] text-stone-500;
   }
 
   .chip {
@@ -64,6 +65,10 @@ body {
   .hairline {
     @apply border-t border-stone-200/80;
   }
+
+  .icon-tile {
+    @apply flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-stone-200/80 bg-stone-50 text-stone-700;
+  }
 }
 
 @layer utilities {
@@ -92,6 +97,14 @@ body {
 
   .scroll-slim::-webkit-scrollbar-track {
     background: transparent;
+  }
+
+  .no-scrollbar {
+    scrollbar-width: none;
+  }
+
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
   }
 
   .stagger > * {

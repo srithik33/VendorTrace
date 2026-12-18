@@ -63,15 +63,15 @@ export default function ToolTimeline({ steps, visibleCount, durationMs }: ToolTi
 
   return (
     <section className="card overflow-hidden">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-200/80 px-4 py-3.5 sm:px-5">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-200/70 px-4 py-3.5 sm:px-5">
         <div className="flex items-center gap-2.5">
-          <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-stone-200 bg-stone-50 text-stone-700">
+          <span className="icon-tile">
             <Terminal className="h-4 w-4" />
           </span>
           <div>
             <div className="eyebrow">Agent tool execution</div>
             <h2 className="font-display text-[17px] font-semibold leading-tight tracking-[-0.01em] text-ink">
-              What PayGuard did
+              What VendorTrace did
             </h2>
           </div>
         </div>

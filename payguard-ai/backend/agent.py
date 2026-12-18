@@ -1,4 +1,4 @@
-"""Decision engine + optional Groq orchestration for PayGuard AI.
+"""Decision engine + optional Groq orchestration for VendorTrace.
 
 The deterministic policy engine does the contract arithmetic (base rate,
 exception expiry, SLA credit direction, duplicate lines and learned rules) so
@@ -1039,7 +1039,7 @@ def build_email(
             "difference. We will release payment within 72 hours of receiving a corrected invoice; "
             "otherwise this dispute will escalate to our procurement lead.\n\n"
             "Regards,\n"
-            "PayGuard AI — Accounts Payable\n"
+            "VendorTrace - Accounts Payable\n"
         )
 
     return {
@@ -1360,7 +1360,7 @@ TOOLS: list[dict[str, Any]] = [
 ]
 
 SYSTEM_PROMPT = (
-    "You are PayGuard AI, an autonomous accounts-payable and vendor-dispute agent. "
+    "You are VendorTrace, an autonomous accounts-payable and vendor-dispute agent. "
     "You receive an invoice, the vendor's recalled longitudinal memory, and a deterministic "
     "policy assessment. The policy assessment is authoritative for the decision and the variance; "
     "never contradict it. Use the provided tools to execute the decision: call hold_invoice for a "

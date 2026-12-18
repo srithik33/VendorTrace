@@ -1,4 +1,4 @@
-"""Seed memories and one-click demo scenarios for PayGuard AI.
+"""Seed memories and one-click demo scenarios for VendorTrace.
 
 The four seed memories are the longitudinal ground truth for Apex Logistics
 Pvt. Ltd.  They are retained in Hindsight (or the in-memory fallback) on first

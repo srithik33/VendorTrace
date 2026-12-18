@@ -63,6 +63,10 @@ const config: Config = {
           "0%": { opacity: "0", transform: "translateY(10px) scale(0.98)" },
           "100%": { opacity: "1", transform: "translateY(0) scale(1)" },
         },
+        "drawer-in": {
+          "0%": { opacity: "0", transform: "translateX(32px)" },
+          "100%": { opacity: "1", transform: "translateX(0)" },
+        },
         "ring-pulse": {
           "0%": { boxShadow: "0 0 0 0 rgba(4,120,87,0.35)" },
           "70%": { boxShadow: "0 0 0 10px rgba(4,120,87,0)" },
@@ -77,6 +81,7 @@ const config: Config = {
         "pulse-soft": "pulse-soft 1.8s ease-in-out infinite",
         "shimmer": "shimmer 1.6s linear infinite",
         "toast-in": "toast-in 260ms cubic-bezier(0.22, 1, 0.36, 1) both",
+        "drawer-in": "drawer-in 320ms cubic-bezier(0.22, 1, 0.36, 1) both",
         "ring-pulse": "ring-pulse 1.8s ease-out 1",
       },
     },

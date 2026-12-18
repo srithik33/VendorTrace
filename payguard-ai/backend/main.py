@@ -1,4 +1,4 @@
-"""PayGuard AI — FastAPI backend.
+"""VendorTrace - FastAPI backend.
 
 Endpoints
 ---------
@@ -453,7 +453,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             await runtime.shutdown()
 
     app = FastAPI(
-        title="PayGuard AI",
+        title="VendorTrace",
         description="Autonomous Accounts Payable & Vendor Dispute Agent with Hindsight memory",
         version="1.0.0",
         lifespan=lifespan,
@@ -498,7 +498,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/")
     async def root():
         return {
-            "name": "PayGuard AI",
+            "name": "VendorTrace",
             "version": "1.0.0",
             "docs": "/docs",
             "endpoints": [
@@ -516,7 +516,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def health():
         return {
             "ok": True,
-            "service": "payguard-ai",
+            "service": "vendortrace",
             "memory": runtime.memory_info().get("provider") if runtime.memory else "fallback",
             "memory_live": bool(runtime.memory_info().get("live")),
             "llm": runtime.llm.info().get("provider"),
@@ -532,7 +532,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return {
             "ok": True,
             "app": {
-                "name": "PayGuard AI",
+                "name": "VendorTrace",
                 "version": "1.0.0",
                 "today": settings.today,
             },

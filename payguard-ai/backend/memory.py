@@ -1,4 +1,4 @@
-"""Memory layer for PayGuard AI.
+"""Memory layer for VendorTrace.
 
 Two interchangeable providers implement the same tiny contract:
 
@@ -85,7 +85,7 @@ class MemoryRecord:
         return {
             "content": f"[{self.date}] {self.title}. {self.content}",
             "context": (
-                "PayGuard AI accounts-payable memory for vendor "
+                "VendorTrace accounts-payable memory for vendor "
                 "Apex Logistics Pvt. Ltd. (contracts, exceptions, invoices, "
                 "delivery logs and human override rules)."
             ),
@@ -390,7 +390,7 @@ class HindsightMemory:
         payload = {
             "name": self.bank,
             "reflect_mission": (
-                "You are the accounts-payable memory for PayGuard AI. Recall exact "
+                "You are the accounts-payable memory for VendorTrace. Recall exact "
                 "contract terms, approval scope and expiry, paid-invoice line items, "
                 "SLA credit agreements and human override rules for vendors."
             ),
