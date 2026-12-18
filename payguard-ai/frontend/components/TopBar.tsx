@@ -2,7 +2,7 @@
 
 import type { ReactNode } from "react";
 import type { LlmInfo, MemoryInfo } from "@/lib/types";
-import { Brain, Clock, Loader, RotateCcw, ShieldCheck, Sparkles, Zap } from "./icons";
+import { Brain, Clock, Loader, RotateCcw, ShieldCheck, Sparkles } from "./icons";
 
 export type MemoryMode = "hindsight" | "stateless";
 export type AutonomyMode = "auto" | "review";
@@ -50,6 +50,53 @@ function Segmented<T extends string>({ value, options, onChange, ariaLabel }: Se
         );
       })}
     </div>
+  );
+}
+
+function MemorySwitch({ enabled, onChange }: { enabled: boolean; onChange: (enabled: boolean) => void }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={enabled}
+      aria-label="Hindsight memory"
+      title={
+        enabled
+          ? "Hindsight memory is ON — recall and reflect over contract, exception, invoice and delivery memories. Click to turn off (Stateless LLM)."
+          : "Hindsight memory is OFF — Stateless LLM sees only the invoice. Click to turn on."
+      }
+      onClick={() => onChange(!enabled)}
+      className={`group inline-flex items-center gap-2 whitespace-nowrap rounded-full border px-2.5 py-1.5 text-[12px] font-medium transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-700/40 sm:px-3 ${
+        enabled
+          ? "border-brand-200 bg-brand-50/80 text-brand-800 shadow-sm"
+          : "border-stone-200/80 bg-stone-100/70 text-stone-600 hover:border-stone-300 hover:bg-white"
+      }`}
+    >
+      <Brain className={`h-3.5 w-3.5 shrink-0 ${enabled ? "text-brand-700" : "text-stone-400"}`} />
+      <span className="flex flex-col items-start leading-none">
+        <span className="hidden sm:inline">Hindsight memory</span>
+        <span className="sm:hidden">Hindsight</span>
+        <span
+          className={`mt-1 text-[9px] font-semibold uppercase tracking-[0.12em] ${
+            enabled ? "text-brand-700/80" : "text-stone-400"
+          }`}
+        >
+          {enabled ? "On" : "Off · Stateless"}
+        </span>
+      </span>
+      <span
+        aria-hidden="true"
+        className={`relative ml-0.5 inline-flex h-[18px] w-8 shrink-0 items-center rounded-full transition-colors duration-200 ${
+          enabled ? "bg-brand-700" : "bg-stone-300"
+        }`}
+      >
+        <span
+          className={`absolute top-[2px] h-[14px] w-[14px] rounded-full bg-white shadow-sm transition-all duration-200 ${
+            enabled ? "left-[16px]" : "left-[2px]"
+          }`}
+        />
+      </span>
+    </button>
   );
 }
 
@@ -101,26 +148,9 @@ export default function TopBar({
 
         {/* Mode toggles */}
         <div className="order-last flex w-full flex-wrap items-center justify-center gap-x-2.5 gap-y-2 min-[1360px]:order-none min-[1360px]:w-auto min-[1360px]:flex-1 min-[1360px]:flex-nowrap min-[1360px]:gap-x-3">
-          <Segmented<MemoryMode>
-            ariaLabel="Memory mode"
-            value={mode}
-            onChange={onModeChange}
-            options={[
-              {
-                value: "stateless",
-                label: "Stateless LLM",
-                shortLabel: "Stateless",
-                icon: <Zap className="h-3.5 w-3.5" />,
-                title: "No vendor memory consulted — a plain LLM sees only the invoice",
-              },
-              {
-                value: "hindsight",
-                label: "Hindsight Memory",
-                shortLabel: "Hindsight",
-                icon: <Brain className="h-3.5 w-3.5" />,
-                title: "Recall → reflect over contract, exception, invoice and delivery memories",
-              },
-            ]}
+          <MemorySwitch
+            enabled={mode === "hindsight"}
+            onChange={(enabled) => onModeChange(enabled ? "hindsight" : "stateless")}
           />
           <Segmented<AutonomyMode>
             ariaLabel="Autonomy mode"
