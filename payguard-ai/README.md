@@ -4,7 +4,7 @@
 
 VendorTrace reviews vendor invoices against **longitudinal memory** of contracts, one-time exceptions, paid invoices, delivery credits and human-taught rules using **Hindsight** (retain / recall / reflect). When an invoice overcharges, the agent **holds payment**, explains the variance with dated evidence, drafts a dispute email citing those dates, and schedules a 72-hour escalation follow-up. When an invoice is clean, it approves it straight through.
 
-A **Stateless LLM** toggle shows the contrast: without memory, the same model sees three line items that add up and blindly approves the bad invoice.
+A **Stateless LLM** toggle shows the contrast: without memory, the same model sees line items that add up and blindly approves the bad invoice.
 
 ```
 payguard-ai/
@@ -12,10 +12,10 @@ payguard-ai/
 │   ├── main.py              API, runtime, vendor-scoped recall, endpoints
 │   ├── agent.py             Policy engine + contract math + GroqAgent + stateless mode
 │   ├── memory.py            Hindsight adapter (retain/recall/reflect) + fallback store
-│   ├── seed_data.py         4 Apex Logistics memories + 3 demo scenarios
+│   ├── seed_data.py         8 memories (Apex + Nimbus) + 7 demo scenarios
 │   ├── models.py            Pydantic request/response models
 │   ├── config.py            .env-driven settings
-│   ├── tests/test_api.py    13 offline tests (no network required)
+│   ├── tests/test_api.py    18 offline tests (no network required)
 │   ├── requirements.txt / requirements-dev.txt
 │   └── .env.example
 └── frontend/                Next.js 16 · React 19 · TypeScript · Tailwind CSS
@@ -29,34 +29,43 @@ payguard-ai/
 
 ---
 
-## The demo story (Apex Logistics Pvt. Ltd., December 2026)
+## The demo story (Apex Logistics + Nimbus Cloud Services, December 2026)
 
-Four memories are seeded into the memory bank on first start:
+Eight memories across two vendors are seeded into the memory bank on first start. The engine is vendor-generic: any vendor with a recalled contract memory is checked against its own base rate, SLA credits, paid invoices and learned rules.
 
-| Date | Category | Memory |
-| --- | --- | --- |
-| 2026-08-15 | Contract | **MSA-2026-09** — base freight ₹1,60,000/month, Net-30. Any fuel surcharge above 3% requires written CFO approval. |
-| 2026-10-04 | Exception | CFO approved a **one-time ₹22,000 fuel surcharge for October 2026 ONLY** (highway strike). Explicitly NOT permanent. |
-| 2026-11-10 | Invoice | Invoice **#APX-1102 paid at ₹1,60,000** — base freight only; the October surcharge was properly removed. |
-| 2026-11-28 | Delivery | Shipment **#SH-449** arrived 4 days late with 2 damaged pallets. **₹8,000 SLA credit** agreed by Apex account manager Rohan Verma. |
+| Date | Vendor | Category | Memory |
+| --- | --- | --- | --- |
+| 2026-04-12 | Nimbus | Contract | **NIM-CLOUD-2026** — monthly platform fee ₹85,000, Net-15, 99.9% uptime SLA with a 5% monthly service credit on breach; price changes need a signed order form. |
+| 2026-08-15 | Apex | Contract | **MSA-2026-09** — base freight ₹1,60,000/month, Net-30. Any fuel surcharge above 3% requires written CFO approval. |
+| 2026-10-04 | Apex | Exception | CFO approved a **one-time ₹22,000 fuel surcharge for October 2026 ONLY** (highway strike). Explicitly NOT permanent. |
+| 2026-11-08 | Nimbus | Delivery | November 2026 uptime report — 6-hour ap-south-1 outage (98.4%), breaching the 99.9% SLA. **₹4,250 service credit** agreed by Sneha Iyer. |
+| 2026-11-10 | Apex | Invoice | Invoice **#APX-1102 paid at ₹1,60,000** — base freight only; the October surcharge was properly removed. |
+| 2026-11-18 | Apex | Invoice | Invoice **#APX-1189 paid at ₹1,72,500** — Base Freight ₹1,60,000 + Loading & Handling ₹12,500. |
+| 2026-11-20 | Nimbus | Invoice | Invoice **#NIM-1187 paid at ₹85,000** — November platform fee only, no add-ons. |
+| 2026-11-28 | Apex | Delivery | Shipment **#SH-449** arrived 4 days late with 2 damaged pallets. **₹8,000 SLA credit** agreed by Apex account manager Rohan Verma. |
 
-### Three one-click scenarios
+### Seven one-click scenarios
 
 | Scenario | Invoice | What's inside | With Hindsight | Stateless LLM |
 | --- | --- | --- | --- | --- |
-| **A · Killer Demo** | `APX-1201` · ₹1,90,000 | Base ₹1,60,000 + expired ₹22,000 fuel surcharge + SLA credit added as +₹8,000 | **HOLD & DISPUTE** · ₹38,000 saved (expected ₹1,52,000) · cites 08-15, 10-04, 11-28 | **AUTO-APPROVED** · ₹38,000 exposure |
-| **B · Duplicate Charge** | `APX-1202` · ₹1,72,500 | Duplicates the ₹12,500 Loading & Handling line already paid in #APX-1102 | **HOLD & DISPUTE** · ₹12,500 saved · cites 08-15, 11-10 | AUTO-APPROVED |
+| **A · Expired Exception** | `APX-1201` · ₹1,90,000 | Base ₹1,60,000 + expired ₹22,000 fuel surcharge + ₹8,000 SLA credit added as an add-on | **HOLD & DISPUTE** · ₹38,000 saved (expected ₹1,52,000) · cites 08-15, 10-04, 11-28 | **AUTO-APPROVED** · ₹38,000 exposure |
+| **B · Duplicate Charge** | `APX-1202` · ₹1,72,500 | Re-bills the ₹12,500 Loading & Handling line already paid in #APX-1189 | **HOLD & DISPUTE** · ₹12,500 saved · cites 08-15, 11-18 | AUTO-APPROVED |
 | **C · Clean Invoice** | `APX-1203` · ₹1,52,000 | Base ₹1,60,000 − ₹8,000 SLA credit, no surcharge, no duplicate | **AUTO-APPROVED** · ₹0 variance · cites 08-15, 11-28 | AUTO-APPROVED (correct) |
+| **D · Unapproved Rate Hike** | `APX-1204` · ₹1,76,000 | Base Freight billed at ₹1,76,000 vs the ₹1,60,000 MSA-2026-09 rate, no signed amendment | **HOLD & DISPUTE** · ₹16,000 saved · cites 08-15 | AUTO-APPROVED |
+| **E · Renewal Price Hike** | `NIM-1302` · ₹99,450 | Platform fee billed at ₹95,200 vs ₹85,000, plus November's ₹4,250 uptime credit added instead of deducted | **HOLD & DISPUTE** · ₹18,700 saved (expected ₹80,750) · cites 04-12, 11-08 | AUTO-APPROVED |
+| **F · Clean Cloud Renewal** | `NIM-1303` · ₹80,750 | ₹85,000 platform fee − ₹4,250 November uptime credit — matches NIM-CLOUD-2026 to the rupee | **AUTO-APPROVED** · ₹0 variance · cites 04-12, 11-08 | AUTO-APPROVED (correct) |
+| **G · Unapproved Add-ons** | `APX-1205` · ₹1,71,500 | Adds ₹6,500 Detention Charges + ₹5,000 Weekend Delivery Fee outside MSA-2026-09 | **HOLD & DISPUTE** · ₹11,500 saved · cites 08-15 | AUTO-APPROVED |
 
 ### Live rule learning
 
-Type a rule in plain English (or click a suggestion) in **Teach VendorTrace a rule**. The rule is parsed into structured effects and **retained as a new Hindsight memory**, then applied on the very next invoice and cited like any other memory:
+Type a rule in plain English (or click a suggestion) in **Teach VendorTrace a rule**. The rule is parsed into structured effects, scoped to the vendor it names (rules without a vendor name apply to all vendors), **retained as a new Hindsight memory**, then applied on that vendor's next invoice and cited like any other memory:
 
 - `Approve 5% peak-season surcharge for Apex Logistics in December 2026` → allows **₹8,000** of the surcharge (5% of base). Scenario A variance drops from ₹38,000 to **₹30,000**; rule date `2026-12-17` joins the evidence.
 - `Approve the ₹22,000 December fuel surcharge and apply the ₹8,000 SLA credit for Apex Logistics` → Scenario A flips to **AUTO-APPROVED**, correcting the credit direction (₹16,000 swing).
 - `Waive duplicate-charge disputes for Apex Logistics for December 2026` → Scenario B flips to **AUTO-APPROVED** (₹0 variance).
+- `Apply the ₹4,250 November uptime SLA credit for Nimbus Cloud Services in December 2026` → Scenario E variance drops from ₹18,700 to **₹10,200** (the ₹8,500 credit-direction swing is corrected); Apex Scenario A is untouched.
 
-**Reset demo** wipes every memory in the Hindsight bank, re-seeds the four Apex memories, clears learned rules and replays Scenario A.
+**Reset demo** wipes every memory in the Hindsight bank, re-seeds the eight vendor memories, clears learned rules and replays Scenario A.
 
 Rules only count as *applied* (and are only cited as evidence) when they affect something actually on the invoice: a billed surcharge, an SLA credit in scope, or a detected duplicate line.
 
@@ -78,11 +87,11 @@ The adapter (`backend/memory.py`) talks to the Hindsight REST API:
 
 How a run flows with `use_hindsight: true`:
 
-1. **Recall** — semantically + temporally retrieves the Apex memory timeline (contract, exception, paid invoice, delivery credit, any learned rules).
+1. **Recall** — semantically + temporally retrieves the invoiced vendor's memory timeline (contract, exception, paid invoices, delivery credits, any learned rules), topped up from the per-vendor ledger if the cloud recall omits a known record.
 2. **Reflect** — asks Hindsight for a vendor-level December 2026 governance summary across those memories.
 3. **Act** — the agent matches contract terms, computes the contractual entitlement, holds or approves, drafts the dispute email citing memory dates, and schedules the follow-up timer. Every step is shown in the **Agent tool execution** timeline.
 
-**Vendor scoping:** recalled memories are filtered to the invoiced vendor. An unknown vendor gets no Apex evidence — it is approved cautiously on arithmetic alone (confidence 72, variance 0).
+**Vendor scoping:** recalled memories are filtered to the invoiced vendor. Apex Logistics is checked against MSA-2026-09 and Nimbus Cloud Services against NIM-CLOUD-2026; an unknown vendor gets no other vendor's evidence — it is approved cautiously on arithmetic alone (confidence 72, variance 0).
 
 **Automatic fallback:** if `HINDSIGHT_API_KEY` is blank or the Hindsight API is unreachable/times out, `SafeMemory` transparently falls back to an in-memory + JSON store (`backend/data/memories.json`) with the same recall/reflect interface. The UI shows a **Fallback** chip instead of **Live**; no feature breaks. When Hindsight comes back, the next run uses it.
 
@@ -105,10 +114,10 @@ Base URL: `http://127.0.0.1:8000` · interactive docs at `/docs`.
 | GET | `/api/health` | `{ ok, service, memory, memory_live, llm, bank_id }` |
 | GET | `/api/status` | App info, memory + LLM provider info, memory stats |
 | GET | `/api/timeline` | Chronological memories, memory info, LLM info, rule suggestions |
-| GET | `/api/scenarios` | Three demo scenarios + rule suggestions + vendor email |
+| GET | `/api/scenarios` | Seven demo scenarios + rule suggestions + vendor email |
 | POST | `/api/process-invoice` | Run the agent on an invoice |
 | POST | `/api/learn-rule` | Retain a human rule and parse its effects |
-| POST | `/api/reset-demo` | Wipe bank, re-seed 4 memories, clear rules |
+| POST | `/api/reset-demo` | Wipe bank, re-seed 8 memories, clear rules |
 
 ### `POST /api/process-invoice`
 
@@ -143,6 +152,11 @@ Response (abridged):
     { "tool": "memory.recall", "label": "Recalled 4 Hindsight memories", "args": {}, "status": "ok" },
     { "tool": "hold_invoice", "label": "Invoice placed on HOLD", "args": {}, "status": "ok" }
   ],
+  "has_contract": true,
+  "contract_label": "MSA-2026-09",
+  "base_label": "Base freight",
+  "payment_terms": "Net-30",
+  "sla_short": "Shipment #SH-449",
   "email_draft": {
     "to": "accounts@apexlogistics.example",
     "subject": "Dispute — Invoice #APX-1201 · ₹38,000 variance (MSA-2026-09)",
@@ -171,7 +185,7 @@ Returns the retained `rule` memory, parsed `effects` (e.g. `surcharge_allowance`
 
 ### `POST /api/reset-demo`
 
-Body optional. Deletes all bank memories, retains the four seeds, returns `{ ok, reset, count: 4, memories, memory }`.
+Body optional. Deletes all bank memories, retains the eight seeds across Apex Logistics and Nimbus Cloud Services, returns `{ ok, reset, count: 8, memories, memory }`.
 
 ---
 
@@ -180,9 +194,9 @@ Body optional. Deletes all bank memories, retains the four seeds, returns `{ ok,
 Cream `#FAF9F6` canvas, white cards, emerald `#047857` brand, Fraunces display + Inter UI + JetBrains Mono for numbers — an editorial B2B finance workspace designed verdict-first so the answer is visible in the first viewport at every screen size:
 
 - **Compact sticky top bar** — VendorTrace brand, `Stateless LLM` / `Hindsight Memory` and `Auto-Pilot` / `Approve Before Sending` segmented controls (changing either re-runs the active invoice immediately), live provider chips and **Reset demo**. Wraps to a second row on narrow screens instead of pushing content down.
-- **Left workspace rail** — an Apex Logistics payables queue with three scenario cards (each shows its latest result and the total "at risk"), a **Custom** invoice tab (editable line items with auto-synced total, vendor presets, invoice date) and a **Teach rule** tab with suggestion chips, category selector and live effect description. On mobile, a horizontal invoice switcher above the verdict keeps one-tap scenario access while the full rail sits below the workspace.
-- **Verdict-first workspace** — the agent verdict hero is always at the top (rose hold, emerald approve, amber blind approval in stateless mode) with saved/exposure headline, confidence meter and three key figures. Below it: a stateless counterfactual card with **Re-run with Hindsight**, a "no dispute needed" notice for clean invoices, and a tabbed detail area for **Overview** (reasoning, clickable evidence date pills, collapsible Hindsight reflection, findings), **Contract math** (billed vs entitled ledger), **Dispute email** (copy, approve & dispatch / keep as draft, 72h escalation timer) and **Tool trace** (steps revealed one by one with expandable JSON arguments). Processing shows a staged recall → reflect → act animation.
-- **Memory bank** — chronological Apex Logistics timeline with cited memories highlighted, evidence-pill clicks highlight and scroll the matching card, "Cited only" filter and category legend. It is a persistent sticky right column on wide screens (≥1360px) and a slide-over drawer opened from the workspace toolbar or automatically when an evidence date is clicked on smaller screens, so it never crowds the verdict.
+- **Left workspace rail** — a payables queue of seven realistic AP invoices across Apex Logistics and Nimbus Cloud Services (each card shows its latest result and the total "at risk"), a **Custom** invoice tab (editable line items with auto-synced total, vendor presets, invoice date) and a **Teach rule** tab with suggestion chips, category selector and live effect description. On mobile, a horizontal invoice switcher above the verdict keeps one-tap scenario access while the full rail sits below the workspace.
+- **Verdict-first workspace** — the agent verdict hero is always at the top (rose hold, emerald approve, amber blind approval in stateless mode) with saved/exposure headline, confidence meter and three key figures. Below it: a stateless counterfactual card with **Re-run with Hindsight**, a "no dispute needed" notice for clean invoices, and a tabbed detail area for **Overview** (reasoning, clickable evidence date pills, collapsible Hindsight reflection, findings), **Contract math** (billed vs entitled ledger driven by the response's contract, base, SLA, duplicate and unapproved-charge fields), **Dispute email** (copy, approve & dispatch / keep as draft, 72h escalation timer) and **Tool trace** (steps revealed one by one with expandable JSON arguments). Processing shows a staged recall → reflect → act animation.
+- **Memory bank** — chronological vendor timeline (both ledgers, vendor-tagged) with cited memories highlighted, evidence-pill clicks highlight and scroll the matching card, "Cited only" filter and category legend. It is a persistent sticky right column on wide screens (≥1360px) and a slide-over drawer opened from the workspace toolbar or automatically when an evidence date is clicked on smaller screens, so it never crowds the verdict.
 
 ### Run locally
 
@@ -211,7 +225,7 @@ On macOS/Linux use `source .venv/bin/activate`, `pip install -r requirements.txt
 | `GROQ_API_KEY` | empty | Blank → deterministic policy engine |
 | `GROQ_MODEL` / `GROQ_FALLBACK_MODEL` | `openai/gpt-oss-120b` / `qwen/qwen3-32b` | Retried in order |
 | `PAYGUARD_TODAY` | `2026-12-17` | "Today" for the demo |
-| `SEED_ON_START` | `true` | Retains the 4 seeds when the bank is empty |
+| `SEED_ON_START` | `true` | Retains missing seeds when the bank is empty or upgraded |
 | `CORS_ORIGINS` | `http://localhost:3000,http://127.0.0.1:3000` | Comma-separated |
 | `PAYGUARD_DATA_DIR` | `./data` | Fallback JSON ledger |
 
@@ -235,10 +249,10 @@ npm run dev -- -p 3001
 ```powershell
 cd payguard-ai\backend
 .\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
-.\.venv\Scripts\python.exe -m pytest -q       # 13 passed, fully offline
+.\.venv\Scripts\python.exe -m pytest -q       # 18 passed, fully offline
 ```
 
-The test suite forces the fallback memory store (no keys needed) and covers health/timeline, all three scenarios, stateless blind approval, Approve Before Sending, rule learning (surcharge, SLA credit, duplicate waiver), reset, custom invoices/validation and ledger persistence across restarts.
+The test suite forces the fallback memory store (no keys needed) and covers health/timeline, all seven scenarios (A–G, including both Nimbus Cloud renewals and unapproved add-ons), stateless blind approval, Approve Before Sending, vendor-scoped rule learning (surcharge, SLA credit, duplicate waiver, Nimbus credit application), reset, custom invoices/validation and ledger persistence across restarts.
 
 Frontend checks: `npm run typecheck` and `npm run build`.
 
@@ -262,15 +276,16 @@ Frontend checks: `npm run typecheck` and `npm run build`.
 1. Import the repo in Vercel; set **Root Directory** to `payguard-ai/frontend` (framework auto-detected as Next.js; build `npm run build`).
 2. Add environment variable `BACKEND_URL=https://<your-render-service>.onrender.com` for Production (and Preview if desired). Rewrites read `BACKEND_URL` at build time, so **redeploy after changing it**.
 3. Deploy, then put the Vercel URL into the backend's `CORS_ORIGINS` (only needed for direct browser calls; the UI normally goes through the same-origin `/api` rewrite).
-4. Verify `https://<app>.vercel.app/api/timeline` returns the four memories.
+4. Verify `https://<app>.vercel.app/api/timeline` returns the eight memories.
 
 ### Demo tips
 
 - Start on **Scenario A** with Hindsight + Auto-Pilot: hold ₹38,000 → tools → dispute email → 72h timer → memory cards cited.
 - Flip **Stateless LLM**: same invoice is approved blind; the counterfactual card shows the ₹38,000 exposure and a one-click **Re-run with Hindsight**.
-- Click **Scenario B** and **Scenario C** to show duplicate detection and straight-through approval.
-- Teach the 5% rule and watch the variance drop to ₹30,000 with the new `2026-12-17 · Rule` evidence pill.
-- Switch to **Approve Before Sending** and re-run Scenario B to show human-in-the-loop email approval, then **Reset demo** to restore the four seeds.
+- Click **Scenario B** and **Scenario C** to show duplicate detection against #APX-1189 and straight-through approval.
+- Show **D** (base rate hike), **G** (detention + weekend add-ons) and **E–F** (Nimbus Cloud renewal price hike vs clean renewal) to prove the engine is contract-generic across vendors.
+- Teach the 5% rule and watch the variance drop to ₹30,000 with the new `2026-12-17 · Rule` evidence pill — or teach the Nimbus uptime-credit rule and watch Scenario E drop to ₹10,200 while Apex invoices stay unchanged.
+- Switch to **Approve Before Sending** and re-run Scenario B to show human-in-the-loop email approval, then **Reset demo** to restore the eight seeds.
 - Try **Custom invoice**: edit an Apex surcharge or add an unknown vendor (e.g. "Acme Industrial Supplies") to see vendor-scoped memory and arithmetic-only approval.
 
 ---

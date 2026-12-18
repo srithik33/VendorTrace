@@ -58,7 +58,7 @@ export default function LeftPanel({
       {/* Header */}
       <div className="border-b border-stone-200/70 px-4 pb-3 pt-4">
         <div className="min-w-0">
-          <div className="eyebrow">Apex Logistics · Dec 2026</div>
+          <div className="eyebrow">Apex + Nimbus · Dec 2026</div>
           <div className="mt-1 flex items-center justify-between gap-2">
             <h2 className="truncate font-display text-[18px] font-semibold leading-tight tracking-[-0.01em] text-ink">
               Payables queue
@@ -90,7 +90,7 @@ export default function LeftPanel({
                 aria-selected={active}
                 title={
                   item.id === "queue"
-                    ? "One-click demo invoices for Apex Logistics"
+                    ? "One-click realistic AP demo invoices across two vendors"
                     : item.id === "custom"
                       ? "Run VendorTrace on your own invoice"
                       : "Teach VendorTrace a rule in plain English"
@@ -143,7 +143,8 @@ export default function LeftPanel({
         <div className="animate-fade-in p-4">
           <div className="mb-3 flex items-center gap-2 text-[11.5px] leading-relaxed text-stone-500">
             <FileText className="h-3.5 w-3.5 shrink-0 text-stone-400" />
-            Apex invoices are checked against MSA-2026-09. Other vendors clear on arithmetic alone.
+            Apex invoices are checked against MSA-2026-09; Nimbus Cloud against NIM-CLOUD-2026.
+            Other vendors clear on arithmetic alone.
           </div>
           <CustomInvoiceForm
             onSubmit={onRunCustom}

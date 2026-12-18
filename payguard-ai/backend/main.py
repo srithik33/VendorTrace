@@ -56,6 +56,8 @@ from seed_data import (
     RULE_SUGGESTIONS,
     SCENARIOS,
     SEED_MEMORIES,
+    VENDOR,
+    VENDOR_NIMBUS,
     scenario_for,
     seed_memories,
 )
@@ -90,11 +92,9 @@ def _filter_vendor_memories(
 ) -> list[dict[str, Any]]:
     """Keep only memories that actually belong to this vendor.
 
-    Semantic recall can return unrelated Apex facts for an unknown vendor; the
-    policy engine must not cite them as evidence.
+    Semantic recall can return facts for other vendors; the policy engine must
+    never cite another vendor's contract, invoice or delivery history.
     """
-    if "apex" in vendor.lower():
-        return memories
     tokens = [
         token
         for token in re.findall(r"[a-z0-9]+", vendor.lower())
@@ -105,9 +105,11 @@ def _filter_vendor_memories(
     relevant: list[dict[str, Any]] = []
     for memory in memories:
         meta = memory.get("metadata") if isinstance(memory.get("metadata"), dict) else {}
+        tags = memory.get("tags") or []
+        tag_text = " ".join(str(tag) for tag in tags) if isinstance(tags, list) else str(tags)
         haystack = (
             f"{memory.get('title', '')} {memory.get('content', '')} "
-            f"{memory.get('tags', '')} {meta.get('vendor', '')}"
+            f"{tag_text} {meta.get('vendor', '')}"
         ).lower()
         if any(token in haystack for token in tokens):
             relevant.append(memory)
@@ -153,15 +155,15 @@ class Runtime:
         if self.memory is None or not self.settings.seed_on_start:
             return
         async with self._seed_lock:
-            probe = await self.memory.recall(
-                "MSA-2026-09 base freight contract Apex Logistics", limit=3
-            )
-            if probe:
-                if not self.mirror.records:
-                    self.mirror.replace(SEED_MEMORIES)
+            stored_ids = {record.id for record in self.mirror.records}
+            missing = [record for record in SEED_MEMORIES if record.id not in stored_ids]
+            if not missing:
                 return
-            await seed_memories(self.memory, SEED_MEMORIES)
-            self.mirror.replace(SEED_MEMORIES)
+
+            # Seed whatever this vendor ledger is missing: all seeds on a fresh
+            # install, or only newly introduced memories when upgrading.
+            await seed_memories(self.memory, missing)
+            self.mirror.add(missing)
 
     # -- helpers -------------------------------------------------------
     def memory_info(self) -> dict[str, Any]:
@@ -223,6 +225,16 @@ class Runtime:
         )
         recalled = await self.memory.recall(query, limit=12)
         memories = _filter_vendor_memories(recalled, invoice["vendor"])
+        # Hindsight recall is semantic and may omit a relevant record. Top up
+        # with this vendor's canonical memories from the local mirror so the
+        # policy engine always sees that vendor's full history (and only it).
+        seen_ids = {str(item.get("id")) for item in memories}
+        for record in self.mirror.all():
+            if str(record.get("id")) in seen_ids:
+                continue
+            if _filter_vendor_memories([record], invoice["vendor"]):
+                memories.append(record)
+                seen_ids.add(str(record.get("id")))
         reflection = (
             await self.memory.reflect(
                 f"Summarise the contract terms, approvals and their expiry, paid-invoice "
@@ -295,6 +307,7 @@ class Runtime:
                 agent_mode,
                 llm_model,
                 followup,
+                email_to=email.get("to") if email else None,
             )
             response = {
                 "ok": True,
@@ -307,6 +320,17 @@ class Runtime:
                 "evidence_dates": evidence_dates,
                 "evidence_ids": analysis["evidence_ids"],
                 "cited_memories": cited,
+                "has_contract": bool(analysis.get("has_contract")),
+                "contract_label": analysis.get("contract_label"),
+                "contract_terms": analysis.get("contract_terms"),
+                "base_label": analysis.get("base_label"),
+                "sla_reference": analysis.get("sla_reference"),
+                "sla_short": analysis.get("sla_short"),
+                "sla_date": analysis.get("sla_date"),
+                "payment_terms": analysis.get("payment_terms"),
+                "duplicate_ref": analysis.get("duplicate_ref"),
+                "duplicate_label": analysis.get("duplicate_label"),
+                "duplicate_paid_date": analysis.get("duplicate_paid_date"),
                 "tool_execution_log": tool_log,
                 "email_draft": email,
                 "followup": followup,
@@ -365,6 +389,17 @@ class Runtime:
                 "evidence_dates": [],
                 "evidence_ids": [],
                 "cited_memories": [],
+                "has_contract": False,
+                "contract_label": None,
+                "contract_terms": None,
+                "base_label": None,
+                "sla_reference": None,
+                "sla_short": None,
+                "sla_date": None,
+                "payment_terms": None,
+                "duplicate_ref": None,
+                "duplicate_label": None,
+                "duplicate_paid_date": None,
                 "tool_execution_log": build_stateless_log(invoice),
                 "email_draft": None,
                 "followup": None,
@@ -388,6 +423,17 @@ class Runtime:
         assert self.memory is not None
         category = (request.category or "Human Override").strip()[:60]
         parsed = parse_rule_text(request.rule_text, category, self.settings.today)
+        rule_vendor = parsed.get("vendor")
+        if rule_vendor == "nimbus-cloud":
+            vendor_name = VENDOR_NIMBUS
+            vendor_tags = ["vendor:nimbus-cloud"]
+        elif rule_vendor == "apex-logistics":
+            vendor_name = VENDOR
+            vendor_tags = ["vendor:apex-logistics"]
+        else:
+            # Rules that do not name a vendor apply to every vendor on file.
+            vendor_name = "All vendors"
+            vendor_tags = ["vendor:apex-logistics", "vendor:nimbus-cloud"]
         record_id = f"rule-{slugify(request.rule_text)[:36]}-{uuid.uuid4().hex[:6]}"
         record = MemoryRecord(
             id=record_id,
@@ -396,10 +442,11 @@ class Runtime:
             title=f"Human override · {category}",
             content=request.rule_text,
             source="Human override · live learning",
-            tags=["rule", "human-override", "vendor:apex-logistics"],
+            tags=["rule", "human-override", *vendor_tags],
             metadata={
                 "record_type": "override-rule",
                 "override_category": category,
+                "vendor": vendor_name,
                 "rule": parsed,
                 "learned_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
             },

@@ -39,15 +39,40 @@ KNOWN_DATES = {
     "apex-msa-2026-09": "2026-08-15",
     "apex-cfo-exception-2026-10": "2026-10-04",
     "apex-invoice-1102": "2026-11-10",
+    "apex-invoice-1189": "2026-11-18",
     "apex-delivery-sh-449": "2026-11-28",
+    "nimbus-contract-2026-04": "2026-04-12",
+    "nimbus-outage-2026-11": "2026-11-08",
+    "nimbus-invoice-1187": "2026-11-20",
 }
 
-DEFAULT_IDS = {
-    "contract": "apex-msa-2026-09",
-    "exception": "apex-cfo-exception-2026-10",
-    "invoice": "apex-invoice-1102",
-    "delivery": "apex-delivery-sh-449",
-}
+
+def vendor_slug(vendor: str) -> str:
+    """Stable short slug for a vendor (used to scope learned rules)."""
+    lower = str(vendor or "").lower()
+    if "nimbus" in lower:
+        return "nimbus-cloud"
+    if "apex" in lower:
+        return "apex-logistics"
+    return slugify(str(vendor or ""))
+
+
+def _as_float(value: Any) -> float | None:
+    if value is None or value == "":
+        return None
+    try:
+        return float(str(value).replace(",", ""))
+    except (TypeError, ValueError):
+        return None
+
+
+def _day_label(date_iso: Any) -> str:
+    text = str(date_iso or "")[:10]
+    try:
+        dt = datetime.strptime(text, "%Y-%m-%d")
+    except ValueError:
+        return text
+    return f"{dt.day} {dt.strftime('%b')} {dt.year}"
 
 
 # ---------------------------------------------------------------------------
@@ -167,14 +192,28 @@ def _is_surcharge(description: str) -> bool:
 
 def _is_credit(description: str) -> bool:
     text = description.lower()
-    return ("sla" in text and ("credit" in text or "adjust" in text or "penalty" in text)) or (
-        "credit" in text and "sla" in text
+    return (("sla" in text or "uptime" in text) and ("credit" in text or "adjust" in text or "penalty" in text)) or (
+        "credit" in text and ("sla" in text or "uptime" in text)
     )
 
 
 def _is_duplicate_line(description: str) -> bool:
     text = description.lower()
     return "loading" in text or "handling" in text
+
+
+def _is_base_charge(description: str, contract: dict[str, Any] | None) -> bool:
+    if not contract:
+        return False
+    text = description.lower()
+    keywords = [
+        keyword.strip()
+        for keyword in re.split(r"[,;/]", str(contract.get("base_keywords") or "").lower())
+        if keyword.strip()
+    ]
+    if any(keyword in text for keyword in keywords):
+        return True
+    return "base" in text and ("freight" in text or "fee" in text or "charge" in text)
 
 
 def _similar(a: str, b: str) -> bool:
@@ -195,7 +234,12 @@ def parse_rule_text(
     default_year = (today or "2026")[:4]
     month = parse_month(lower, default_year)
     effects: list[dict[str, Any]] = []
-    vendor = "apex-logistics" if "apex" in lower else None
+    if "nimbus" in lower:
+        vendor = "nimbus-cloud"
+    elif "apex" in lower:
+        vendor = "apex-logistics"
+    else:
+        vendor = None
 
     approves = any(word in lower for word in ("approve", "allow", "waive", "permit", "accept"))
     if "surcharge" in lower and approves:
@@ -283,46 +327,70 @@ def _meta_of(record: dict[str, Any]) -> dict[str, Any]:
     return meta if isinstance(meta, dict) else {}
 
 
-def extract_contract(records: list[dict[str, Any]]) -> tuple[float | None, float | None, str | None]:
-    base: float | None = None
-    threshold: float | None = None
-    contract_id: str | None = None
-    for rec in records:
-        text = _text_of(rec)
-        meta = _meta_of(rec)
-        is_contract = str(rec.get("category", "")).lower() == "contract" or "base freight rate" in text.lower()
-        if not is_contract:
-            continue
-        if base is None:
-            if meta.get("base_rate_inr") is not None:
-                try:
-                    base = float(meta["base_rate_inr"])
-                except (TypeError, ValueError):
-                    base = None
-            if base is None:
-                match = re.search(
-                    r"base freight rate[^0-9]{0,24}(?:₹|rs\.?)?\s*([\d,]+)",
-                    text,
-                    re.I,
-                )
-                if match:
-                    try:
-                        base = float(match.group(1).replace(",", ""))
-                    except ValueError:
-                        base = None
-            if base is not None:
-                contract_id = rec.get("id")
-        if threshold is None:
-            if meta.get("surcharge_threshold_pct") is not None:
-                try:
-                    threshold = float(meta["surcharge_threshold_pct"])
-                except (TypeError, ValueError):
-                    threshold = None
-            if threshold is None:
-                match = re.search(r"above\s*(\d+(?:\.\d+)?)\s*%", text, re.I)
-                if match:
-                    threshold = float(match.group(1))
-    return base, threshold, contract_id
+def extract_contract(records: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """Extract the vendor's active contract terms from recalled memories."""
+    rec: dict[str, Any] | None = None
+    for candidate in records:
+        if str(candidate.get("category", "")).lower() == "contract":
+            rec = candidate
+            break
+    if rec is None:
+        for candidate in records:
+            text = _text_of(candidate).lower()
+            if any(
+                phrase in text
+                for phrase in ("base freight rate", "monthly platform fee", "master service agreement", "order form")
+            ):
+                rec = candidate
+                break
+    if rec is None:
+        return None
+    text = _text_of(rec)
+    meta = _meta_of(rec)
+    base = _as_float(meta.get("base_rate_inr"))
+    if base is None:
+        match = re.search(
+            r"(?:base freight rate|monthly platform fee|platform fee|monthly fee|base rate)[^0-9]{0,28}(?:₹|rs\.?)?\s*([\d,]+)",
+            text,
+            re.I,
+        )
+        if match:
+            base = _as_float(match.group(1))
+    if not base or base <= 0:
+        return None
+
+    threshold = _as_float(meta.get("surcharge_threshold_pct"))
+    if threshold is None:
+        match = re.search(r"above\s*(\d+(?:\.\d+)?)\s*%", text, re.I)
+        if match:
+            threshold = float(match.group(1))
+
+    contract_label = str(meta.get("contract_id") or "").strip()
+    if not contract_label:
+        match = re.search(r"\b([A-Z]{2,}(?:-[A-Z0-9]+){1,3})\b", text)
+        contract_label = match.group(1) if match else "Vendor contract"
+
+    payment_terms = str(meta.get("payment_terms") or "").strip()
+    if not payment_terms:
+        match = re.search(r"\b(Net-\d+)\b", text, re.I)
+        payment_terms = match.group(1) if match else ""
+
+    base_label = str(meta.get("base_line_label") or "").strip()
+    if not base_label:
+        base_label = "Base freight" if "freight" in text.lower() else "Base charges"
+    base_keywords = str(meta.get("base_line_keywords") or base_label).strip()
+
+    return {
+        "memory_id": rec.get("id"),
+        "contract_label": contract_label,
+        "base_rate_inr": float(base),
+        "surcharge_threshold_pct": threshold,
+        "base_label": base_label,
+        "base_keywords": base_keywords,
+        "payment_terms": payment_terms,
+        "sla_terms": str(meta.get("sla_terms") or "").strip(),
+        "date": rec.get("date"),
+    }
 
 
 def extract_exception(records: list[dict[str, Any]]) -> tuple[dict[str, Any] | None, str | None]:
@@ -382,7 +450,9 @@ def extract_sla_credit(records: list[dict[str, Any]]) -> tuple[float | None, str
         if amount is not None:
             return amount, rec.get("id"), {
                 "date": rec.get("date"),
-                "shipment_id": meta.get("shipment_id") or "SH-449",
+                "shipment_id": meta.get("shipment_id"),
+                "sla_reference": meta.get("sla_reference"),
+                "sla_short": meta.get("sla_short"),
                 "text": text,
             }
     return None, None, None
@@ -427,7 +497,7 @@ def analyze_invoice(
     reflect_text: str | None = None,
 ) -> dict[str, Any]:
     vendor = str(invoice.get("vendor") or VENDOR_NAME)
-    is_apex = "apex" in vendor.lower()
+    invoice_slug = vendor_slug(vendor)
     amount = float(invoice.get("amount") or 0)
     invoice_date = str(invoice.get("invoice_date") or today)[:10]
     month = invoice_date[:7]
@@ -441,79 +511,110 @@ def analyze_invoice(
         line_items = [{"description": "Invoice total", "amount": amount}]
     line_sum = sum(float(item["amount"]) for item in line_items)
 
-    base: float | None = None
-    threshold: float | None = None
-    contract_id: str | None = None
-    if is_apex:
-        base, threshold, contract_id = extract_contract(records)
-        if base is None and any(str(r.get("id", "")).startswith("apex-") for r in records):
-            base = 160000.0
-        if base is None:
-            # Known demo contract fallback when recall returned only fragments.
-            base = 160000.0
-        contract_id = contract_id or DEFAULT_IDS["contract"]
-    else:
-        base = sum(
-            float(item["amount"])
-            for item in line_items
-            if not _is_surcharge(item["description"])
-            and not _is_credit(item["description"])
-            and not _is_duplicate_line(item["description"])
-        )
-        if base <= 0:
-            base = amount
+    # --- Contract + history facts ---------------------------------------
+    contract = extract_contract(records)
+    has_contract = contract is not None
+    contract_label = str(contract["contract_label"]) if contract else None
+    contract_memory_id = contract.get("memory_id") if contract else None
+    base: float = float(contract["base_rate_inr"]) if contract else 0.0
+    threshold = contract.get("surcharge_threshold_pct") if contract else None
+    base_label = str(contract["base_label"]) if contract else "Base charges"
+    payment_terms = str(contract.get("payment_terms") or "") if contract else ""
 
-    exception, exception_id = extract_exception(records) if is_apex else (None, None)
-    sla_credit, sla_id, sla_fact = extract_sla_credit(records) if is_apex else (None, None, None)
-    if is_apex and sla_credit is None:
-        sla_credit = 8000.0
-        sla_id = DEFAULT_IDS["delivery"]
-    paid_invoices = extract_paid_invoices(records) if is_apex else []
+    exception, exception_id = extract_exception(records) if has_contract else (None, None)
+    sla_credit, sla_id, sla_fact = extract_sla_credit(records) if has_contract else (None, None, None)
+    paid_invoices = extract_paid_invoices(records) if has_contract else []
     rules = extract_rules(records, today)
 
-    # --- Line item extraction -------------------------------------------
+    # --- Line item classification ---------------------------------------
     surcharge_lines = [item for item in line_items if _is_surcharge(item["description"])]
     surcharge = sum(max(0.0, float(item["amount"])) for item in surcharge_lines)
     credit_lines = [item for item in line_items if _is_credit(item["description"])]
     credit_line_total = sum(float(item["amount"]) for item in credit_lines)
 
+    if has_contract:
+        base_lines = [item for item in line_items if _is_base_charge(item["description"], contract)]
+        if base_lines:
+            billed_base = sum(float(item["amount"]) for item in base_lines)
+        else:
+            candidates = [
+                item
+                for item in line_items
+                if not _is_surcharge(item["description"]) and not _is_credit(item["description"])
+            ]
+            billed_base = sum(max(0.0, float(item["amount"])) for item in candidates[:1])
+    else:
+        base_lines = [
+            item
+            for item in line_items
+            if not _is_surcharge(item["description"])
+            and not _is_credit(item["description"])
+            and not _is_duplicate_line(item["description"])
+        ]
+        base = sum(float(item["amount"]) for item in base_lines) if base_lines else amount
+        billed_base = base
+
+    # --- Duplicates + unapproved add-ons --------------------------------
     duplicate_amount = 0.0
     duplicate_ref: str | None = None
     duplicate_id: str | None = None
-    duplicate_lines = [item for item in line_items if _is_duplicate_line(item["description"])]
-    if duplicate_lines:
-        if scenario_id == "B":
-            duplicate_amount = sum(abs(float(item["amount"])) for item in duplicate_lines)
-            duplicate_ref = "APX-1102"
-        else:
-            for item in duplicate_lines:
-                for paid in paid_invoices:
-                    for paid_line in paid.get("line_items", []):
-                        try:
-                            paid_amount = float(paid_line.get("amount", 0))
-                        except (TypeError, ValueError):
-                            paid_amount = 0.0
-                        if abs(paid_amount - float(item["amount"])) < 1 and _similar(
-                            str(paid_line.get("description", "")), item["description"]
-                        ):
-                            duplicate_amount += abs(float(item["amount"]))
-                            duplicate_ref = paid["invoice_id"]
-                            duplicate_id = paid.get("memory_id")
-    if duplicate_amount and not duplicate_ref:
-        duplicate_ref = "APX-1102"
-    if duplicate_ref and not duplicate_id:
-        match = next(
-            (p for p in paid_invoices if str(p["invoice_id"]).upper() == duplicate_ref.upper()),
+    duplicate_labels: list[str] = []
+    extra_lines: list[dict[str, Any]] = []
+    if has_contract:
+        for item in line_items:
+            description = str(item["description"])
+            line_amount = float(item["amount"])
+            if (
+                _is_base_charge(description, contract)
+                or _is_surcharge(description)
+                or _is_credit(description)
+            ):
+                continue
+            if line_amount <= 0:
+                extra_lines.append({"description": description, "amount": line_amount})
+                continue
+            matched: dict[str, Any] | None = None
+            for paid in paid_invoices:
+                for paid_line in paid.get("line_items", []):
+                    paid_description = str(paid_line.get("description", ""))
+                    paid_amount = _as_float(paid_line.get("amount")) or 0.0
+                    if (
+                        _is_base_charge(paid_description, contract)
+                        or _is_surcharge(paid_description)
+                        or _is_credit(paid_description)
+                    ):
+                        continue
+                    if abs(paid_amount - line_amount) < 1 and _similar(paid_description, description):
+                        matched = paid
+                        break
+                if matched:
+                    break
+            if matched:
+                duplicate_amount += abs(line_amount)
+                duplicate_labels.append(description)
+                if duplicate_ref is None:
+                    duplicate_ref = str(matched["invoice_id"])
+                    duplicate_id = matched.get("memory_id")
+            else:
+                extra_lines.append({"description": description, "amount": line_amount})
+    duplicate_label = duplicate_labels[0] if duplicate_labels else "Duplicate charge"
+    duplicate_paid_date: str | None = None
+    if duplicate_ref:
+        paid_match = next(
+            (p for p in paid_invoices if str(p["invoice_id"]).upper() == str(duplicate_ref).upper()),
             None,
         )
-        duplicate_id = match.get("memory_id") if match else DEFAULT_IDS["invoice"]
+        if paid_match:
+            duplicate_paid_date = paid_match.get("date")
+            duplicate_id = duplicate_id or paid_match.get("memory_id")
+    unapproved_inr = round(sum(max(0.0, float(item["amount"])) for item in extra_lines), 2)
+    unapproved_base = round(max(0.0, billed_base - base), 2) if has_contract else 0.0
 
-    # --- Learned rules ---------------------------------------------------
     # A rule only counts as "applied" (and is only cited as evidence) when it
     # actually touches something on this invoice: a billed surcharge, an SLA
     # credit in scope for this invoice, or a detected duplicate line.
     credit_relevant = bool(
-        is_apex
+        has_contract
         and sla_credit
         and (
             credit_lines
@@ -527,6 +628,9 @@ def analyze_invoice(
     duplicate_waiver = False
     applied_rules: list[dict[str, Any]] = []
     for rule in rules:
+        rule_vendor = rule.get("vendor")
+        if rule_vendor and invoice_slug and str(rule_vendor) != invoice_slug:
+            continue
         effects = rule.get("effects") or [{"type": rule.get("type", "note")}]
         rule_applied = False
         for effect in effects:
@@ -581,6 +685,26 @@ def analyze_invoice(
         if credit_rule == "apply":
             credit_correction = credit_direction_error
 
+    sla_reference: str | None = None
+    sla_short: str | None = None
+    sla_date: str | None = None
+    if sla_fact:
+        sla_date = sla_fact.get("date")
+        shipment = sla_fact.get("shipment_id")
+        sla_reference = sla_fact.get("sla_reference")
+        sla_short = sla_fact.get("sla_short")
+        if not sla_reference:
+            if shipment:
+                sla_reference = (
+                    f"shipment #{shipment} ({_day_label(sla_date)})"
+                    if sla_date
+                    else f"shipment #{shipment}"
+                )
+            else:
+                sla_reference = "the agreed SLA credit"
+        if not sla_short:
+            sla_short = f"Shipment #{shipment}" if shipment else "SLA credit"
+
     # --- Contractual expected amount + variance -------------------------
     expected = base + allowed_surcharge - credit_expected
     if duplicate_waiver and duplicate_amount:
@@ -595,11 +719,12 @@ def analyze_invoice(
     adjusted_amount = round(adjusted_amount, 2)
 
     has_history = bool(records)
-    if not is_apex:
+    if not has_contract:
         if not has_history:
             decision = "approve" if abs(variance) <= 500 else "hold"
             if decision == "approve":
                 variance = 0.0
+                expected = adjusted_amount
             confidence = 72 if decision == "approve" else 80
         elif variance > 500:
             decision = "hold"
@@ -619,31 +744,56 @@ def analyze_invoice(
 
     saved = max(0.0, variance) if decision == "hold" else 0.0
 
+    contract_terms: str | None = None
+    if has_contract and contract:
+        term_parts = [f"₹{inr(base)}/month"]
+        if payment_terms:
+            term_parts.append(payment_terms)
+        if threshold:
+            term_parts.append(f"any surcharge above {threshold:g}% needs written CFO approval")
+        if contract.get("sla_terms"):
+            term_parts.append(str(contract["sla_terms"]))
+        contract_terms = " · ".join(term_parts)
+
     # --- Findings --------------------------------------------------------
     findings: list[dict[str, Any]] = []
-    if is_apex:
+    if has_contract:
+        base_note = f"{contract_label} base rate ₹{inr(base)}/month"
+        if threshold:
+            base_note += f" · surcharge above {threshold:g}% needs CFO approval"
         findings.append(
             {
                 "tone": "neutral",
-                "label": f"MSA-2026-09 base rate ₹{inr(base)}/month"
-                + (f" · surcharge above {threshold:g}% needs CFO approval" if threshold else ""),
+                "label": base_note,
                 "amount_inr": round(base, 2),
-                "memory_id": contract_id,
+                "memory_id": contract_memory_id,
             }
         )
+        if unapproved_base > 1:
+            findings.append(
+                {
+                    "tone": "danger",
+                    "label": (
+                        f"{base_label} billed at ₹{inr(billed_base)} — ₹{inr(unapproved_base)} "
+                        f"above the {contract_label} rate of ₹{inr(base)}/month"
+                    ),
+                    "amount_inr": round(unapproved_base, 2),
+                    "memory_id": contract_memory_id,
+                }
+            )
         if surcharge > 0:
             if surcharge > allowed_surcharge:
                 reason = (
-                    f"October-only exception ({month_label(exception.get('month'))}) expired"
+                    f"{month_label(exception.get('month'))}-only exception expired"
                     if exception and not exception_applies
-                    else "no CFO approval on file"
+                    else "no written approval on file"
                 )
                 findings.append(
                     {
                         "tone": "danger",
                         "label": f"Fuel surcharge ₹{inr(surcharge)} not covered — {reason}",
                         "amount_inr": round(surcharge - allowed_surcharge, 2),
-                        "memory_id": exception_id or DEFAULT_IDS["exception"],
+                        "memory_id": exception_id,
                     }
                 )
             else:
@@ -657,14 +807,14 @@ def analyze_invoice(
                         "tone": "success",
                         "label": f"Fuel surcharge ₹{inr(surcharge)} covered — {source}",
                         "amount_inr": round(surcharge, 2),
-                        "memory_id": exception_id or DEFAULT_IDS["exception"],
+                        "memory_id": exception_id,
                     }
                 )
-        elif allowed_rule > 0:
+        elif allowed_rule > 0 and surcharge_lines:
             findings.append(
                 {
                     "tone": "info",
-                    "label": f"Learned rule allows up to ₹{inr(allowed_rule)} of December surcharge",
+                    "label": f"Learned rule allows up to ₹{inr(allowed_rule)} of surcharge for {month_name_of(month)}",
                     "amount_inr": round(allowed_rule, 2),
                     "memory_id": applied_rules[0].get("memory_id") if applied_rules else None,
                 }
@@ -672,12 +822,13 @@ def analyze_invoice(
 
         if credit_lines:
             if credit_line_total > 0 and credit_expected > 0 and not credit_correction:
+                swing = credit_line_total + credit_expected
                 findings.append(
                     {
                         "tone": "danger",
-                        "label": f"SLA credit ₹{inr(credit_expected)} added instead of deducted (₹{inr(credit_direction_error)} swing)",
-                        "amount_inr": round(credit_direction_error, 2),
-                        "memory_id": sla_id or DEFAULT_IDS["delivery"],
+                        "label": f"SLA credit ₹{inr(credit_expected)} added instead of deducted (₹{inr(swing)} swing)",
+                        "amount_inr": round(swing, 2),
+                        "memory_id": sla_id,
                     }
                 )
             elif credit_line_total < 0:
@@ -687,7 +838,7 @@ def analyze_invoice(
                             "tone": "success",
                             "label": f"SLA credit ₹{inr(abs(credit_line_total))} applied correctly",
                             "amount_inr": round(abs(credit_line_total), 2),
-                            "memory_id": sla_id or DEFAULT_IDS["delivery"],
+                            "memory_id": sla_id,
                         }
                     )
                 else:
@@ -696,16 +847,25 @@ def analyze_invoice(
                             "tone": "warning",
                             "label": f"SLA credit should be ₹{inr(credit_expected or 0)}; invoice deducts ₹{inr(abs(credit_line_total))}",
                             "amount_inr": round(abs(abs(credit_line_total) - (credit_expected or 0)), 2),
-                            "memory_id": sla_id or DEFAULT_IDS["delivery"],
+                            "memory_id": sla_id,
                         }
                     )
+            elif credit_line_total > 0:
+                findings.append(
+                    {
+                        "tone": "warning",
+                        "label": f"Unverified SLA credit line of ₹{inr(credit_line_total)} added to the invoice",
+                        "amount_inr": round(credit_line_total, 2),
+                        "memory_id": sla_id,
+                    }
+                )
         elif credit_expected > 0:
             findings.append(
                 {
                     "tone": "warning",
                     "label": f"SLA credit ₹{inr(credit_expected)} not reflected on this invoice",
                     "amount_inr": round(credit_expected, 2),
-                    "memory_id": sla_id or DEFAULT_IDS["delivery"],
+                    "memory_id": sla_id,
                 }
             )
         if credit_correction > 0:
@@ -722,20 +882,34 @@ def analyze_invoice(
             findings.append(
                 {
                     "tone": "danger",
-                    "label": f"Duplicate Loading & Handling ₹{inr(duplicate_amount)} already billed in #{duplicate_ref}",
+                    "label": f"Duplicate {duplicate_label} ₹{inr(duplicate_amount)} already billed in #{duplicate_ref}",
                     "amount_inr": round(duplicate_amount, 2),
-                    "memory_id": duplicate_id or DEFAULT_IDS["invoice"],
+                    "memory_id": duplicate_id,
                 }
             )
         elif duplicate_amount > 0 and duplicate_waiver:
             findings.append(
                 {
                     "tone": "info",
-                    "label": f"Learned override allows the ₹{inr(duplicate_amount)} Loading & Handling charge this month",
+                    "label": f"Learned override allows the ₹{inr(duplicate_amount)} {duplicate_label} charge this month",
                     "amount_inr": round(duplicate_amount, 2),
-                    "memory_id": duplicate_id or DEFAULT_IDS["invoice"],
+                    "memory_id": duplicate_id,
                 }
             )
+
+        for extra in extra_lines:
+            extra_amount = float(extra["amount"])
+            if extra_amount <= 0:
+                continue
+            findings.append(
+                {
+                    "tone": "danger",
+                    "label": f"{extra['description']} ₹{inr(extra_amount)} is not covered by {contract_label}",
+                    "amount_inr": round(extra_amount, 2),
+                    "memory_id": contract_memory_id,
+                }
+            )
+
         for rule in applied_rules:
             findings.append(
                 {
@@ -775,14 +949,14 @@ def analyze_invoice(
         if record_id and record_id not in evidence_ids:
             evidence_ids.append(record_id)
 
-    if is_apex:
-        cite(contract_id or DEFAULT_IDS["contract"])
+    if has_contract:
+        cite(contract_memory_id)
         if surcharge > 0:
-            cite(exception_id or DEFAULT_IDS["exception"])
+            cite(exception_id)
         if credit_expected > 0 or credit_lines or credit_rule:
-            cite(sla_id or DEFAULT_IDS["delivery"])
+            cite(sla_id)
         if duplicate_amount > 0 or duplicate_ref:
-            cite(duplicate_id or DEFAULT_IDS["invoice"])
+            cite(duplicate_id)
         for rule in applied_rules:
             cite(rule.get("memory_id"))
     else:
@@ -797,13 +971,23 @@ def analyze_invoice(
     # --- Narrative -------------------------------------------------------
     month_name = month_label(month)
     parts: list[str] = []
-    if is_apex:
+    if has_contract:
         contract_part = (
-            f"MSA-2026-09 sets a ₹{inr(base)} monthly base"
-            + (f" and requires written CFO approval for any fuel surcharge above {threshold:g}%" if threshold else "")
+            f"{contract_label} sets a ₹{inr(base)} monthly {base_label.lower()}"
+            + (
+                f" and requires written CFO approval for any fuel surcharge above {threshold:g}%"
+                if threshold
+                else ""
+            )
+            + (f" on {payment_terms} terms" if payment_terms else "")
             + "."
         )
         parts.append(contract_part)
+        if unapproved_base > 1:
+            parts.append(
+                f"Invoice #{invoice.get('invoice_id', '')} bills {base_label.lower()} at ₹{inr(billed_base)}, "
+                f"₹{inr(unapproved_base)} above the contracted ₹{inr(base)} per month."
+            )
         if surcharge > 0:
             if surcharge > allowed_surcharge:
                 if exception and not exception_applies:
@@ -821,13 +1005,12 @@ def analyze_invoice(
                         f"The ₹{inr(surcharge)} fuel surcharge has no written CFO approval for {month_name}."
                     )
             else:
-                parts.append(
-                    f"The ₹{inr(surcharge)} fuel surcharge is covered for {month_name}."
-                )
-        elif allowed_rule > 0:
-            parts.append(
-                f"A learned override allows up to ₹{inr(allowed_rule)} of surcharge for {month_name}."
-            )
+                if allowed_rule >= exception_allowed and allowed_rule > 0:
+                    parts.append(f"A learned override allows up to ₹{inr(allowed_rule)} of surcharge for {month_name}.")
+                else:
+                    parts.append(f"The ₹{inr(surcharge)} fuel surcharge is covered for {month_name}.")
+        elif allowed_rule > 0 and surcharge_lines:
+            parts.append(f"A learned override allows up to ₹{inr(allowed_rule)} of surcharge for {month_name}.")
 
         if credit_lines:
             if credit_line_total > 0 and credit_expected > 0:
@@ -837,45 +1020,56 @@ def analyze_invoice(
                     )
                 else:
                     parts.append(
-                        f"The ₹{inr(credit_expected)} SLA credit for shipment #SH-449 (28 Nov 2026) is missing — the invoice adds ₹{inr(credit_line_total)} instead of deducting it."
+                        f"The ₹{inr(credit_expected)} SLA credit for {sla_reference or 'the agreed SLA breach'} is missing — "
+                        f"the invoice adds ₹{inr(credit_line_total)} instead of deducting it."
                     )
             elif credit_line_total < 0:
                 parts.append(
-                    f"The ₹{inr(abs(credit_line_total))} SLA credit for shipment #SH-449 is correctly deducted."
+                    f"The ₹{inr(abs(credit_line_total))} SLA credit for {sla_reference or 'the agreed SLA breach'} is correctly deducted."
                 )
         elif credit_expected > 0:
             parts.append(
-                f"The ₹{inr(credit_expected)} SLA credit for shipment #SH-449 is not reflected on this invoice."
+                f"The ₹{inr(credit_expected)} SLA credit for {sla_reference or 'the agreed SLA breach'} is not reflected on this invoice."
             )
 
+        positive_extras = [item for item in extra_lines if float(item["amount"]) > 0]
+        if positive_extras:
+            listed = "; ".join(
+                f"{item['description']} ₹{inr(float(item['amount']))}" for item in positive_extras
+            )
+            verb = "is" if len(positive_extras) == 1 else "are"
+            parts.append(f"The invoice also adds {listed}, which {verb} not covered by {contract_label}.")
+
         if duplicate_amount > 0:
+            paid_on = f" on {_day_label(duplicate_paid_date)}" if duplicate_paid_date else ""
             parts.append(
-                f"The ₹{inr(duplicate_amount)} Loading & Handling charge duplicates what was already paid in invoice #{duplicate_ref} on 10 Nov 2026."
+                f"The ₹{inr(duplicate_amount)} {duplicate_label} charge duplicates what was already paid in invoice #{duplicate_ref}{paid_on}."
             )
 
         if duplicate_waiver:
-            parts.append("A learned override allows the Loading & Handling charge for this month.")
+            parts.append(f"A learned override allows the {duplicate_label} charge for this month.")
 
         if applied_rules:
             names = "; ".join(f"“{str(rule.get('text', ''))[:100]}”" for rule in applied_rules)
             parts.append(f"Human override rule applied: {names}.")
     else:
         parts.append(
-            f"No adverse contract, exception, invoice or delivery history was recalled for {vendor}."
+            f"No contract, exception, invoice or delivery history was recalled for {vendor}; "
+            "the invoice is checked on arithmetic alone."
         )
 
     if arithmetic_gap > 1:
         parts.append(f"The invoice total is ₹{inr(amount)} but its line items sum to ₹{inr(line_sum)}.")
 
     if decision == "hold":
-        if is_apex:
+        if has_contract:
             parts.append(
                 f"Contractual amount payable is ₹{inr(expected)}; ₹{inr(variance)} stays on hold pending a corrected invoice."
             )
         else:
             parts.append(f"₹{inr(variance)} exceeds the ₹500 auto-approval tolerance and is held for review.")
     else:
-        if is_apex:
+        if has_contract:
             parts.append(
                 f"Contractual amount payable is ₹{inr(expected)}; the invoice matches with no variance and is approved for payment."
             )
@@ -888,6 +1082,9 @@ def analyze_invoice(
 
     breakdown = {
         "base_inr": round(base, 2),
+        "billed_base_inr": round(billed_base, 2),
+        "unapproved_base_inr": round(unapproved_base, 2),
+        "unapproved_inr": round(unapproved_inr, 2),
         "surcharge_inr": round(surcharge, 2),
         "allowed_surcharge_inr": round(allowed_surcharge, 2),
         "exception_allowed_inr": round(exception_allowed, 2),
@@ -907,16 +1104,31 @@ def analyze_invoice(
     return {
         "decision": decision,
         "label": "HOLD & DISPUTE" if decision == "hold" else "AUTO-APPROVED",
-        "is_apex": is_apex,
+        "is_apex": invoice_slug == "apex-logistics",
+        "has_contract": has_contract,
+        "contract_label": contract_label,
+        "contract_terms": contract_terms,
+        "base_label": base_label,
+        "payment_terms": payment_terms or None,
+        "sla_reference": sla_reference,
+        "sla_short": sla_short,
+        "sla_date": sla_date,
+        "duplicate_ref": duplicate_ref,
+        "duplicate_label": duplicate_label if duplicate_amount > 0 else None,
+        "duplicate_paid_date": duplicate_paid_date,
         "confidence": confidence,
         "variance_inr": round(variance, 2),
         "saved_inr": round(saved, 2),
         "expected_inr": round(expected, 2),
         "base_inr": round(base, 2),
+        "billed_base_inr": round(billed_base, 2),
+        "unapproved_base_inr": round(unapproved_base, 2),
+        "unapproved_inr": round(unapproved_inr, 2),
         "surcharge_inr": round(surcharge, 2),
         "allowed_surcharge_inr": round(allowed_surcharge, 2),
         "credit_inr": round(credit_expected, 2),
         "duplicate_inr": round(duplicate_amount, 2),
+        "extra_lines": extra_lines,
         "reasoning": reasoning,
         "breakdown": breakdown,
         "findings": findings,
@@ -924,13 +1136,17 @@ def analyze_invoice(
         "evidence_dates": evidence_dates,
         "rules_applied": [str(rule.get("text", "")) for rule in applied_rules],
         "applied_rule_ids": [str(rule.get("memory_id")) for rule in applied_rules if rule.get("memory_id")],
-        "contract_id": contract_id or DEFAULT_IDS["contract"],
-        "exception_id": exception_id or DEFAULT_IDS["exception"],
-        "sla_id": sla_id or DEFAULT_IDS["delivery"],
-        "paid_id": duplicate_id or DEFAULT_IDS["invoice"],
+        "contract_id": contract_memory_id,
+        "exception_id": exception_id,
+        "sla_id": sla_id,
+        "paid_id": duplicate_id,
         "scenario_id": scenario_id,
         "reflect_text": reflect_text,
     }
+
+
+def month_name_of(month: str | None) -> str:
+    return month_label(month)
 
 
 # ---------------------------------------------------------------------------
@@ -990,6 +1206,28 @@ def stateless_analysis(
 # ---------------------------------------------------------------------------
 
 
+GENERIC_EMAIL_WORDS = {
+    "pvt",
+    "private",
+    "ltd",
+    "limited",
+    "llp",
+    "inc",
+    "corp",
+    "corporation",
+    "company",
+    "co",
+}
+
+
+def _vendor_email(vendor: str, settings: Settings) -> str:
+    if "apex" in vendor.lower():
+        return settings.vendor_email
+    tokens = [t for t in re.findall(r"[a-z0-9]+", vendor.lower()) if t not in GENERIC_EMAIL_WORDS]
+    slug = "-".join(tokens) or slugify(vendor)
+    return f"accounts@{slug}.example"
+
+
 def build_email(
     invoice: dict[str, Any],
     analysis: dict[str, Any],
@@ -1004,20 +1242,20 @@ def build_email(
     expected = float(analysis.get("expected_inr") or 0)
     amount = float(invoice.get("amount") or 0)
     cited_dates = list(analysis.get("evidence_dates") or [])
+    vendor = str(invoice.get("vendor") or VENDOR_NAME)
 
     if override and override.get("body") and override.get("subject"):
         subject = str(override["subject"])[:220]
         body = str(override["body"])[:6000]
-        to = str(override.get("vendor_email") or settings.vendor_email)
+        to = str(override.get("vendor_email") or _vendor_email(vendor, settings))
         override_dates = override.get("cited_dates")
         if isinstance(override_dates, list) and override_dates:
             cited_dates = [str(d) for d in override_dates][:12]
     else:
-        vendor = str(invoice.get("vendor") or VENDOR_NAME)
-        is_apex = "apex" in vendor.lower()
+        contract_label = analysis.get("contract_label")
         subject = (
             f"Dispute — Invoice #{invoice_id} · ₹{inr(variance)} variance"
-            + (" (MSA-2026-09)" if is_apex else "")
+            + (f" ({contract_label})" if contract_label else "")
         )
         bullets: list[str] = []
         for finding in analysis.get("findings", []):
@@ -1026,7 +1264,7 @@ def build_email(
         bullets = bullets[:5]
         if not bullets:
             bullets.append(f"• Invoice #{invoice_id} does not match the agreed contractual amount.")
-        to = settings.vendor_email if is_apex else f"accounts@{slugify(vendor)}.example"
+        to = _vendor_email(vendor, settings)
         body = (
             f"Dear {vendor} Accounts Team,\n\n"
             f"We have placed Invoice #{invoice_id} for ₹{inr(amount)} on hold after matching it "
@@ -1073,6 +1311,7 @@ def build_tool_log(
     agent_mode: str = "policy",
     llm_model: str | None = None,
     followup: dict[str, Any] | None = None,
+    email_to: str | None = None,
 ) -> list[dict[str, Any]]:
     base_time = datetime.now(timezone.utc)
 
@@ -1084,6 +1323,11 @@ def build_tool_log(
     variance = float(analysis.get("variance_inr") or 0)
     decision = analysis.get("decision")
     expected = float(analysis.get("expected_inr") or 0)
+    contract_label = analysis.get("contract_label")
+    base_label = str(analysis.get("base_label") or "Base charges")
+    sla_short = analysis.get("sla_short") or "SLA"
+    duplicate_label = analysis.get("duplicate_label") or "Duplicate charge"
+    breakdown = analysis.get("breakdown") or {}
 
     steps.append(
         {
@@ -1104,13 +1348,29 @@ def build_tool_log(
                 "at": stamp(len(steps)),
             }
         )
-    if analysis.get("is_apex"):
+    if analysis.get("has_contract"):
         steps.append(
             {
                 "tool": "policy.match_contract",
-                "label": "Matched MSA-2026-09",
+                "label": f"Matched {contract_label}",
                 "status": "ok",
-                "detail": "₹1,60,000/month · Net-30 · any surcharge above 3% needs written CFO approval",
+                "detail": str(analysis.get("contract_terms") or ""),
+                "at": stamp(len(steps)),
+            }
+        )
+
+    unapproved_base = float(analysis.get("unapproved_base_inr") or 0)
+    if unapproved_base > 1:
+        steps.append(
+            {
+                "tool": "policy.flag_base_rate",
+                "label": f"Flagged {base_label.lower()} above contract",
+                "status": "ok",
+                "detail": (
+                    f"Billed ₹{inr(float(breakdown.get('billed_base_inr') or 0))} · "
+                    f"{contract_label} rate ₹{inr(float(analysis.get('base_inr') or 0))} · "
+                    f"₹{inr(unapproved_base)} over"
+                ),
                 "at": stamp(len(steps)),
             }
         )
@@ -1146,21 +1406,22 @@ def build_tool_log(
             )
 
     if float(analysis.get("credit_inr") or 0) > 0 or float(
-        (analysis.get("breakdown") or {}).get("credit_line_inr") or 0
+        breakdown.get("credit_line_inr") or 0
     ) != 0:
         credit = float(analysis.get("credit_inr") or 0)
-        line_total = float((analysis.get("breakdown") or {}).get("credit_line_inr") or 0)
+        line_total = float(breakdown.get("credit_line_inr") or 0)
+        sla_reference = analysis.get("sla_reference") or sla_short
         if line_total > 0:
             label = "Flagged SLA credit added instead of deducted"
-            detail = f"₹{inr(credit)} credit owed on shipment #SH-449 · invoice adds ₹{inr(line_total)}"
-            if float((analysis.get("breakdown") or {}).get("credit_correction_inr") or 0) > 0:
+            detail = f"₹{inr(credit)} credit owed on {sla_reference} · invoice adds ₹{inr(line_total)}"
+            if float(breakdown.get("credit_correction_inr") or 0) > 0:
                 label = "Corrected SLA credit direction under learned rule"
                 detail = f"₹{inr(credit)} credit applied as a deduction"
         elif line_total < 0:
-            label = "Verified ₹8,000 SLA credit"
-            detail = "Shipment #SH-449 credit deducted correctly"
+            label = f"Verified ₹{inr(abs(line_total))} SLA credit"
+            detail = f"{sla_short} credit deducted correctly"
         else:
-            label = "Noted ₹8,000 SLA credit not applied"
+            label = f"Noted ₹{inr(credit)} SLA credit not applied"
             detail = "Credit remains open for the next invoice"
         steps.append(
             {
@@ -1178,7 +1439,27 @@ def build_tool_log(
                 "tool": "policy.flag_duplicate",
                 "label": "Flagged duplicate line item",
                 "status": "ok",
-                "detail": f"Loading & Handling ₹{inr(float(analysis.get('duplicate_inr') or 0))} already billed in #APX-1102",
+                "detail": (
+                    f"{duplicate_label} ₹{inr(float(analysis.get('duplicate_inr') or 0))} "
+                    f"already billed in #{analysis.get('duplicate_ref')}"
+                ),
+                "at": stamp(len(steps)),
+            }
+        )
+
+    extra_lines = [
+        item for item in (analysis.get("extra_lines") or []) if float(item.get("amount") or 0) > 0
+    ]
+    if extra_lines:
+        listed = " · ".join(
+            f"{item['description']} ₹{inr(float(item['amount']))}" for item in extra_lines[:4]
+        )
+        steps.append(
+            {
+                "tool": "policy.flag_unapproved_charges",
+                "label": "Flagged charges outside the contract",
+                "status": "ok",
+                "detail": f"{listed} — not covered by {contract_label}",
                 "at": stamp(len(steps)),
             }
         )
@@ -1220,12 +1501,13 @@ def build_tool_log(
                 "at": stamp(len(steps)),
             }
         )
+        recipient = email_to or _vendor_email(str(invoice.get("vendor") or VENDOR_NAME), Settings())
         steps.append(
             {
                 "tool": "draft_dispute_email",
                 "label": "Dispute email dispatched" if auto_pilot else "Dispute email drafted — awaiting approval",
                 "status": "ok" if auto_pilot else "pending_approval",
-                "detail": f"To accounts@apexlogistics.example · cites {len(analysis.get('evidence_dates') or [])} memory dates",
+                "detail": f"To {recipient} · cites {len(analysis.get('evidence_dates') or [])} memory dates",
                 "args": {"invoice_id": invoice_id, "auto_pilot": auto_pilot},
                 "at": stamp(len(steps)),
             }
@@ -1247,10 +1529,18 @@ def build_tool_log(
                 "tool": "approve_invoice",
                 "label": "Invoice auto-approved",
                 "status": "ok",
-                "detail": f"Matches contract and history · ₹{inr(expected)} payable",
+                "detail": (
+                    f"Matches {contract_label} and history · ₹{inr(expected)} payable"
+                    if contract_label
+                    else f"No adverse history recalled · ₹{inr(expected)} payable on arithmetic"
+                ),
                 "args": {
                     "invoice_id": invoice_id,
-                    "reason": "Matches MSA-2026-09 and the account history on file",
+                    "reason": (
+                        f"Matches {contract_label} and the account history on file"
+                        if contract_label
+                        else "Invoice arithmetic is consistent and no adverse vendor history was recalled"
+                    ),
                 },
                 "at": stamp(len(steps)),
             }

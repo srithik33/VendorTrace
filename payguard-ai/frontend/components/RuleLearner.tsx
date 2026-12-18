@@ -58,7 +58,7 @@ export default function RuleLearner({
             setText(event.target.value);
             if (error) setError(null);
           }}
-          placeholder="e.g. Approve 5% peak-season surcharge for Apex Logistics in December 2026"
+          placeholder="e.g. Apply the ₹4,250 November uptime SLA credit for Nimbus Cloud Services in December 2026"
           maxLength={MAX_RULE_LENGTH}
           rows={3}
         />

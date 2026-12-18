@@ -14,15 +14,15 @@ interface ProcessingStateProps {
 const HINDSIGHT_STAGES = [
   {
     title: "Recalling vendor memory",
-    detail: "Hindsight recall · semantic, keyword and temporal search across the Apex timeline",
+    detail: "Hindsight recall · semantic, keyword and temporal search across this vendor's timeline",
   },
   {
     title: "Reflecting across the timeline",
-    detail: "Hindsight reflect · contract terms, approval expiry, SLA credits and learned rules",
+    detail: "Hindsight reflect · contract terms, approval expiry, SLA credits, paid invoices and learned rules",
   },
   {
     title: "Executing contract math",
-    detail: "Base rate · surcharge approval scope · credit direction · duplicate invoice check",
+    detail: "Base rate · surcharge approval scope · credit direction · duplicate & add-on check",
   },
   {
     title: "Running agent tools",
@@ -64,7 +64,7 @@ export default function ProcessingState({ invoice, scenario, mode }: ProcessingS
       : (scenario?.line_items ?? []);
   const amount = Number(invoice?.amount ?? scenario?.amount ?? 0);
   const invoiceId = invoice?.invoice_id || scenario?.invoice_id || "invoice";
-  const vendor = invoice?.vendor || scenario?.vendor || "Apex Logistics Pvt. Ltd.";
+  const vendor = invoice?.vendor || scenario?.vendor || "this vendor";
   const date = invoice?.invoice_date || scenario?.invoice_date || "2026-12-17";
 
   return (

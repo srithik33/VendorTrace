@@ -58,34 +58,53 @@ def test_health_and_status(client: TestClient):
     status = client.get("/api/status").json()
     assert status["app"]["name"] == "VendorTrace"
     assert status["memory"]["provider"] == "fallback"
-    assert status["stats"]["memories"] == 4
-    assert status["stats"]["scenarios"] == 3
+    assert status["stats"]["memories"] == 8
+    assert status["stats"]["scenarios"] == 7
     assert status["llm"]["provider"] == "policy"
 
 
 def test_timeline_is_seeded_chronologically(client: TestClient):
     data = client.get("/api/timeline").json()
-    assert data["count"] == 4
+    assert data["count"] == 8
     dates = [m["date"] for m in data["memories"]]
     assert dates == sorted(dates)
-    assert dates == ["2026-08-15", "2026-10-04", "2026-11-10", "2026-11-28"]
+    assert dates == [
+        "2026-04-12",
+        "2026-08-15",
+        "2026-10-04",
+        "2026-11-08",
+        "2026-11-10",
+        "2026-11-18",
+        "2026-11-20",
+        "2026-11-28",
+    ]
     assert [m["category"] for m in data["memories"]] == [
         "contract",
+        "contract",
         "exception",
+        "delivery",
+        "invoice",
+        "invoice",
         "invoice",
         "delivery",
     ]
-    assert "₹1,60,000/month" in data["memories"][0]["content"]
-    assert "ONE-TIME" in data["memories"][1]["content"]
-    assert "₹8,000" in data["memories"][3]["content"]
+    by_id = {m["id"]: m for m in data["memories"]}
+    assert "₹85,000" in by_id["nimbus-contract-2026-04"]["content"]
+    assert "₹1,60,000/month" in by_id["apex-msa-2026-09"]["content"]
+    assert "ONE-TIME" in by_id["apex-cfo-exception-2026-10"]["content"]
+    assert "₹8,000" in by_id["apex-delivery-sh-449"]["content"]
+    assert "₹4,250" in by_id["nimbus-outage-2026-11"]["content"]
+    assert "Loading & Handling" in by_id["apex-invoice-1189"]["content"]
 
 
 def test_scenarios_endpoint(client: TestClient):
     data = client.get("/api/scenarios").json()
-    assert [s["id"] for s in data["scenarios"]] == ["A", "B", "C"]
+    assert [s["id"] for s in data["scenarios"]] == ["A", "B", "C", "D", "E", "F", "G"]
     assert data["scenarios"][0]["amount"] == 190000
     assert data["scenarios"][2]["expected"] == "AUTO-APPROVED"
-    assert len(data["rule_suggestions"]) == 3
+    assert data["scenarios"][4]["vendor"].startswith("Nimbus")
+    assert data["scenarios"][5]["expected"] == "AUTO-APPROVED"
+    assert len(data["rule_suggestions"]) == 4
 
 
 def test_scenario_a_hindsight_holds_and_disputes(client: TestClient):
@@ -168,15 +187,85 @@ def test_scenario_b_duplicate_charge(client: TestClient):
     assert data["decision"] == "hold"
     assert data["variance_inr"] == 12500
     assert data["saved_inr"] == 12500
-    assert "2026-11-10" in data["evidence_dates"]
-    assert "2026-08-15" in data["evidence_dates"]
-    assert "2026-11-28" not in data["evidence_dates"]
+    assert data["evidence_dates"] == ["2026-08-15", "2026-11-18"]
+    assert data["duplicate_ref"] == "APX-1189"
+    assert data["duplicate_label"] == "Loading & Handling"
     tools = [step["tool"] for step in data["tool_execution_log"]]
     assert "policy.flag_duplicate" in tools
     assert "hold_invoice" in tools
     assert "12,500" in data["email_draft"]["subject"]
-    assert "APX-1102" in data["email_draft"]["body"]
+    assert "APX-1189" in data["email_draft"]["body"]
     assert data["email_draft"]["dispatched"] is True
+
+
+def test_scenario_d_unapproved_rate_hike(client: TestClient):
+    data = client.post("/api/process-invoice", json=invoice_payload("D")).json()
+    assert data["decision"] == "hold"
+    assert data["variance_inr"] == 16000
+    assert data["saved_inr"] == 16000
+    assert data["contract_label"] == "MSA-2026-09"
+    assert data["base_label"] == "Base freight"
+    assert data["evidence_dates"] == ["2026-08-15"]
+    assert data["breakdown"]["billed_base_inr"] == 176000
+    assert data["breakdown"]["unapproved_base_inr"] == 16000
+    tools = [step["tool"] for step in data["tool_execution_log"]]
+    assert "policy.flag_base_rate" in tools
+    assert "hold_invoice" in tools
+    assert "16,000" in data["email_draft"]["subject"]
+    assert "1,76,000" in data["email_draft"]["body"]
+
+
+def test_scenario_e_nimbus_renewal_price_hike(client: TestClient):
+    data = client.post("/api/process-invoice", json=invoice_payload("E")).json()
+    assert data["decision"] == "hold"
+    assert data["variance_inr"] == 18700
+    assert data["saved_inr"] == 18700
+    assert data["has_contract"] is True
+    assert data["contract_label"] == "NIM-CLOUD-2026"
+    assert data["base_label"] == "Platform fee"
+    assert data["payment_terms"] == "Net-15"
+    assert data["sla_short"] == "November 2026 uptime"
+    assert data["evidence_dates"] == ["2026-04-12", "2026-11-08"]
+    assert data["breakdown"]["unapproved_base_inr"] == 10200
+    assert data["breakdown"]["credit_direction_error_inr"] == 8500
+    assert data["breakdown"]["expected_inr"] == 80750
+    tools = [step["tool"] for step in data["tool_execution_log"]]
+    assert "policy.match_contract" in tools
+    assert "policy.flag_base_rate" in tools
+    assert "policy.flag_sla_credit" in tools
+    assert "hold_invoice" in tools
+    assert "18,700" in data["email_draft"]["subject"]
+    assert "NIM-CLOUD-2026" in data["email_draft"]["subject"]
+    assert "nimbus" in data["email_draft"]["to"]
+    # Nimbus memories must never cite Apex facts.
+    assert all("apex" not in m["id"].lower() for m in data["cited_memories"])
+
+
+def test_scenario_f_clean_nimbus_renewal_auto_approves(client: TestClient):
+    data = client.post("/api/process-invoice", json=invoice_payload("F")).json()
+    assert data["decision"] == "approve"
+    assert data["variance_inr"] == 0
+    assert data["email_draft"] is None
+    assert data["followup"] is None
+    assert data["contract_label"] == "NIM-CLOUD-2026"
+    assert data["evidence_dates"] == ["2026-04-12", "2026-11-08"]
+    tools = [step["tool"] for step in data["tool_execution_log"]]
+    assert tools[-1] == "approve_invoice"
+    assert "hold_invoice" not in tools
+
+
+def test_scenario_g_unapproved_addons(client: TestClient):
+    data = client.post("/api/process-invoice", json=invoice_payload("G")).json()
+    assert data["decision"] == "hold"
+    assert data["variance_inr"] == 11500
+    assert data["saved_inr"] == 11500
+    assert data["breakdown"]["unapproved_inr"] == 11500
+    assert data["evidence_dates"] == ["2026-08-15"]
+    tools = [step["tool"] for step in data["tool_execution_log"]]
+    assert "policy.flag_unapproved_charges" in tools
+    assert "Detention Charges" in data["email_draft"]["body"]
+    assert "Weekend Delivery Fee" in data["email_draft"]["body"]
+    assert "11,500" in data["email_draft"]["subject"]
 
 
 def test_scenario_c_clean_invoice_auto_approves(client: TestClient):
@@ -225,7 +314,7 @@ def test_learn_rule_changes_next_invoice_behavior(client: TestClient):
     assert learned_data["parsed"]["effects"][0]["month"] == "2026-12"
 
     timeline = client.get("/api/timeline").json()
-    assert timeline["count"] == 5
+    assert timeline["count"] == 9
     assert timeline["memories"][-1]["category"] == "rule"
     assert "5% peak-season" in timeline["memories"][-1]["content"]
 
@@ -279,6 +368,34 @@ def test_learn_rule_can_waive_duplicate_charge(client: TestClient):
     assert not any("duplicate" in f["label"].lower() and f["tone"] == "danger" for f in data["findings"])
 
 
+def test_learned_rule_is_scoped_to_its_vendor(client: TestClient):
+    learned = client.post(
+        "/api/learn-rule",
+        json={
+            "rule_text": "Apply the ₹4,250 November uptime SLA credit for Nimbus Cloud Services in December 2026",
+            "category": "Procurement Policy",
+        },
+    ).json()
+    assert learned["ok"] is True
+    assert learned["parsed"]["vendor"] == "nimbus-cloud"
+    assert any(e["type"] == "credit_application" for e in learned["parsed"]["effects"])
+
+    # Scenario E still holds for the unapproved platform-fee increase, but the
+    # credit direction is corrected (₹8,500 swing removed from the variance).
+    nimbus_e = client.post("/api/process-invoice", json=invoice_payload("E")).json()
+    assert nimbus_e["decision"] == "hold"
+    assert nimbus_e["variance_inr"] == 10200
+    assert nimbus_e["breakdown"]["credit_correction_inr"] == 8500
+    assert nimbus_e["rules_applied"]
+    assert any("2026-12-17" == d for d in nimbus_e["evidence_dates"])
+
+    # Apex Scenario A is untouched by the Nimbus rule.
+    apex_a = client.post("/api/process-invoice", json=invoice_payload("A")).json()
+    assert apex_a["variance_inr"] == 38000
+    assert apex_a["rules_applied"] == []
+    assert "2026-12-17" not in apex_a["evidence_dates"]
+
+
 def test_reset_demo_restores_seeds_and_clears_rules(client: TestClient):
     client.post(
         "/api/learn-rule",
@@ -289,12 +406,12 @@ def test_reset_demo_restores_seeds_and_clears_rules(client: TestClient):
     )
     reset = client.post("/api/reset-demo", json={}).json()
     assert reset["ok"] is True
-    assert reset["reset"]["seeded"] == 4
-    assert reset["count"] == 4
-    assert len(reset["memories"]) == 4
+    assert reset["reset"]["seeded"] == 8
+    assert reset["count"] == 8
+    assert len(reset["memories"]) == 8
 
     timeline = client.get("/api/timeline").json()
-    assert timeline["count"] == 4
+    assert timeline["count"] == 8
     assert not any(m["category"] == "rule" for m in timeline["memories"])
 
     data = client.post("/api/process-invoice", json=invoice_payload("A")).json()
@@ -360,19 +477,19 @@ def test_ledger_persists_across_restart(tmp_path: Path):
                 "category": "Human Override",
             },
         )
-        assert first.get("/api/timeline").json()["count"] == 5
+        assert first.get("/api/timeline").json()["count"] == 9
 
     app2 = create_app(settings)
     with TestClient(app2) as second:
         timeline = second.get("/api/timeline").json()
-        assert timeline["count"] == 5
+        assert timeline["count"] == 9
         assert timeline["memories"][-1]["category"] == "rule"
         data = second.post("/api/process-invoice", json=invoice_payload("A")).json()
         assert data["variance_inr"] == 30000
 
         reset = second.post("/api/reset-demo", json={}).json()
-        assert reset["count"] == 4
+        assert reset["count"] == 8
 
     app3 = create_app(settings)
     with TestClient(app3) as third:
-        assert third.get("/api/timeline").json()["count"] == 4
+        assert third.get("/api/timeline").json()["count"] == 8

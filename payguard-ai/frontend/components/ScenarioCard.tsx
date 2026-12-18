@@ -96,8 +96,10 @@ export default function ScenarioCard({
         </span>
         <span className={`chip px-2 py-0.5 text-[10px] ${tone.badge}`}>{scenario.expected}</span>
       </div>
-      <div className="mt-1 flex items-center justify-between text-[10.5px] text-stone-500">
-        <span className="font-mono">#{scenario.invoice_id}</span>
+      <div className="mt-1 flex items-center justify-between gap-2 text-[10.5px] text-stone-500">
+        <span className="truncate font-mono" title={scenario.vendor}>
+          #{scenario.invoice_id} · {scenario.vendor.replace(/\s+(Pvt\.?|Private|Limited|Ltd\.?)\b.*$/i, "")}
+        </span>
         {scenario.exposure_inr > 0 ? (
           <span>
             exposure{" "}

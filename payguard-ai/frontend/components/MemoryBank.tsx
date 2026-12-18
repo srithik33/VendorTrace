@@ -82,7 +82,7 @@ export default function MemoryBank({
             <div className="min-w-0">
               <div className="eyebrow text-brand-800/70">Memory bank</div>
               <h2 className="truncate font-display text-[17px] font-semibold leading-tight tracking-[-0.01em] text-ink">
-                Apex Logistics · timeline
+                Vendor timelines · timeline
               </h2>
             </div>
           </div>
@@ -164,7 +164,7 @@ export default function MemoryBank({
             </p>
             <p className="mt-1 text-[12px] leading-relaxed text-stone-500">
               {memories.length === 0
-                ? "Add a rule or reset the demo to re-seed the four Apex Logistics memories."
+                ? "Add a rule or reset the demo to re-seed the vendor memories."
                 : "Run with Hindsight Memory to see which memories back the verdict."}
             </p>
           </div>

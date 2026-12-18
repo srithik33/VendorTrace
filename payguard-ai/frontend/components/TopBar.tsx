@@ -188,7 +188,7 @@ export default function TopBar({
             type="button"
             onClick={onReset}
             disabled={resetting || busy}
-            title="Delete the bank, re-seed the 4 Apex Logistics memories and clear learned rules"
+            title="Delete the bank, re-seed the vendor memories and clear learned rules"
             className="btn-ghost h-9 gap-1.5 rounded-full px-2.5 text-[12.5px] sm:px-3.5"
           >
             {resetting ? (

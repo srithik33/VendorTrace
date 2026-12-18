@@ -68,6 +68,7 @@ class MemoryRecord:
     def retain_item(self) -> dict[str, Any]:
         # Hindsight metadata values must be strings; every other field is
         # carried in the content as well so facts survive extraction.
+        vendor = str(self.metadata.get("vendor") or VENDOR_NAME)
         flat_meta: dict[str, str] = {
             "memory_id": self.id,
             "record_type": "payguard-memory",
@@ -75,7 +76,7 @@ class MemoryRecord:
             "date": self.date,
             "title": self.title,
             "source": self.source,
-            "vendor": VENDOR_NAME,
+            "vendor": vendor,
         }
         for key, value in self.metadata.items():
             if isinstance(value, (str, int, float, bool)):
@@ -86,7 +87,7 @@ class MemoryRecord:
             "content": f"[{self.date}] {self.title}. {self.content}",
             "context": (
                 "VendorTrace accounts-payable memory for vendor "
-                "Apex Logistics Pvt. Ltd. (contracts, exceptions, invoices, "
+                f"{vendor} (contracts, exceptions, invoices, "
                 "delivery logs and human override rules)."
             ),
             "timestamp": f"{self.date}T09:00:00Z",
@@ -268,10 +269,10 @@ def _item_category(item: Any) -> str:
             return tag.split(":", 1)[1]
     content = _item_content(item).lower()
     for category, words in (
-        ("contract", ("master service agreement", "contract", "msa-")),
+        ("contract", ("master service agreement", "contract", "msa-", "order form")),
         ("exception", ("cfo approved", "one-time", "exception")),
         ("invoice", ("invoice #", "paid for")),
-        ("delivery", ("shipment #", "sla penalty", "damaged pallet")),
+        ("delivery", ("shipment #", "sla penalty", "damaged pallet", "uptime", "sla credit")),
         ("rule", ("human override", "learned rule")),
     ):
         if any(word in content for word in words):
@@ -580,7 +581,11 @@ class FallbackMemory:
             text = f"{record.title} {record.content} {record.category} {' '.join(record.tags)}"
             tokens = _tokens(text)
             overlap = len(query_tokens & tokens) / max(1, len(query_tokens))
-            vendor_boost = 0.35 if ("apex" in query_tokens and "apex" in tokens) else 0.0
+            vendor_tag_tokens: set[str] = set()
+            for tag in record.tags:
+                if tag.startswith("vendor:"):
+                    vendor_tag_tokens |= _tokens(tag.split(":", 1)[1].replace("-", " "))
+            vendor_boost = 0.35 if (query_tokens & vendor_tag_tokens) else 0.0
             rule_boost = 0.25 if record.category == "rule" else 0.0
             score = overlap + vendor_boost + rule_boost
             if score > 0.02:

@@ -103,6 +103,17 @@ export interface InvoiceResult {
   evidence_dates: string[];
   evidence_ids: string[];
   cited_memories: MemoryEntry[];
+  has_contract?: boolean;
+  contract_label?: string | null;
+  contract_terms?: string | null;
+  base_label?: string | null;
+  payment_terms?: string | null;
+  sla_reference?: string | null;
+  sla_short?: string | null;
+  sla_date?: string | null;
+  duplicate_ref?: string | null;
+  duplicate_label?: string | null;
+  duplicate_paid_date?: string | null;
   tool_execution_log: ToolStep[];
   email_draft: EmailDraft | null;
   followup: Followup | null;

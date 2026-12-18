@@ -68,17 +68,17 @@ const HOW_IT_WORKS = [
   {
     title: "Pick an invoice",
     detail:
-      "Scenario A re-bills an expired October surcharge and flips an ₹8,000 SLA credit into an add-on. B duplicates a paid line. C is clean.",
+      "Seven realistic AP cases across two vendors. A re-bills an expired surcharge and flips an ₹8,000 credit into an add-on. B duplicates a paid line. D over-bills the base rate. E–F are Nimbus Cloud renewals. G sneaks in unapproved fees.",
   },
   {
     title: "Watch recall → reflect → act",
     detail:
-      "Hindsight recalls dated memories, reflects on what governs December, then the agent holds or approves and writes the email.",
+      "Hindsight recalls dated memories for that vendor only, reflects on what governs December, then the agent holds or approves and writes the email.",
   },
   {
     title: "Teach it a rule",
     detail:
-      "Type an override in plain English. It is retained in memory, applied to the next run, and shows up in the evidence.",
+      "Type an override in plain English. It is retained in memory, applied to that vendor's next run, and shows up in the evidence.",
   },
 ];
 
@@ -88,9 +88,9 @@ function WelcomeState() {
       <div className="pointer-events-none absolute -right-16 -top-20 h-64 w-64 rounded-full bg-brand-100/60 blur-3xl" />
       <div className="pointer-events-none absolute -bottom-24 -left-10 h-56 w-56 rounded-full bg-amber-100/50 blur-3xl" />
       <div className="relative">
-        <div className="eyebrow">Apex Logistics · December 2026 payables</div>
+        <div className="eyebrow">Apex Logistics + Nimbus Cloud · December 2026 payables</div>
         <h1 className="mt-2 max-w-2xl text-balance font-display text-[30px] font-semibold leading-[1.08] tracking-[-0.02em] text-ink sm:text-[38px]">
-          Three invoices. One memory bank.{" "}
+          Seven invoices. Two vendors. One memory bank.{" "}
           <span className="italic text-brand-700">Watch the difference.</span>
         </h1>
         <p className="mt-3 max-w-2xl text-[13.5px] leading-relaxed text-stone-600">
@@ -119,8 +119,9 @@ function WelcomeState() {
             <Sparkles className="h-3.5 w-3.5 text-brand-700" />
             Tip:
           </span>
-          flip the <span className="font-medium text-stone-700">Stateless LLM</span> toggle to watch a
-          model with no memory approve Scenario A — then flip back.
+          run Scenario A under <span className="font-medium text-stone-700">Hindsight Memory</span> to see the
+          held ₹38,000 dispute, then flip <span className="font-medium text-stone-700">Stateless LLM</span> to
+          watch a model with no memory blindly approve it.
         </p>
       </div>
     </section>
@@ -157,11 +158,12 @@ function VerdictHero({ result }: { result: InvoiceResult }) {
   const barColor =
     tone === "amber" ? "bg-amber-500" : tone === "rose" ? "bg-rose-500" : "bg-brand-600";
   const counter = result.counterfactual;
+  const termsLabel = result.payment_terms || "Net-30";
   const subtitle = stateless
     ? "Approved on arithmetic alone — no contract, exception, paid-invoice or delivery history was consulted."
     : hold
       ? "Payment stopped before release. A dated vendor dispute is being raised against this invoice."
-      : "Every line matches the contract and the account history. Cleared for payment on Net-30 terms.";
+      : `Every line matches the contract and the account history. Cleared for payment on ${termsLabel} terms.`;
 
   const b = result.breakdown || {};
   const n = (key: string, fallback = 0): number => {
@@ -200,7 +202,8 @@ function VerdictHero({ result }: { result: InvoiceResult }) {
     headlineValue = formatINR(invoiceAmount);
     headlineNote = (
       <>
-        matches contract · <span className="font-medium text-stone-700">₹0 variance</span>
+        matches {result.contract_label ? result.contract_label : "history"} ·{" "}
+        <span className="font-medium text-stone-700">₹0 variance</span>
       </>
     );
     headlineClass = "text-brand-800";
@@ -706,7 +709,7 @@ function result_note(findings: Finding[]): ReactNode {
     <p className="mt-3 flex items-start gap-1.5 text-[11px] leading-relaxed text-stone-500">
       <Sparkles className="mt-0.5 h-3 w-3 shrink-0 text-rose-500" />
       A human override learned during this session changed the outcome. Reset demo removes it and
-      restores the four seed memories.
+      restores the original seed memories.
     </p>
   );
 }
@@ -723,13 +726,19 @@ function ContractMathCard({ result }: { result: InvoiceResult }) {
     return Number.isFinite(value) ? value : 0;
   };
   const isApex = /apex/i.test(result.invoice.vendor || "");
+  const hasContract = Boolean(result.has_contract ?? result.contract_label);
+  const contractLabel = result.contract_label || (isApex ? "MSA-2026-09" : "No contract");
+  const baseLabel = result.base_label || (isApex ? "Base freight" : "Base charges");
+  const slaLabel = result.sla_short || "SLA credit";
   const base = n("base_inr");
+  const billedBase = b.billed_base_inr !== undefined ? n("billed_base_inr") : base;
   const surcharge = n("surcharge_inr");
   const allowed = n("allowed_surcharge_inr");
   const credit = n("sla_credit_inr");
   const creditLine = n("credit_line_inr");
   const creditCorrection = n("credit_correction_inr");
   const duplicate = n("duplicate_inr");
+  const unapproved = n("unapproved_inr");
   const expected = n("expected_inr");
   const invoice = n("invoice_inr") || Number(result.invoice.amount || 0);
   const adjusted = b.adjusted_invoice_inr !== undefined ? n("adjusted_invoice_inr") : invoice;
@@ -737,7 +746,12 @@ function ContractMathCard({ result }: { result: InvoiceResult }) {
   const hold = result.decision === "hold";
 
   const dupAllowed = Math.max(0, Math.round((expected - (base + allowed - credit)) * 100) / 100);
-  const otherInv = Math.round((adjusted - (base + surcharge + creditLine + duplicate - creditCorrection)) * 100) / 100;
+  const otherInv = Math.round(
+    (adjusted - (billedBase + surcharge + creditLine + duplicate + unapproved - creditCorrection)) * 100,
+  ) / 100;
+  const slaSub = result.sla_date
+    ? `agreed ${formatDate(result.sla_date)} · must reduce the invoice`
+    : "agreed SLA breach · must reduce the invoice";
 
   type Row = {
     key: string;
@@ -749,9 +763,11 @@ function ContractMathCard({ result }: { result: InvoiceResult }) {
   const rows: Row[] = [];
   rows.push({
     key: "base",
-    label: isApex ? "Base freight" : "Base charges",
-    sub: isApex ? "MSA-2026-09 · monthly base rate" : "Sum of non-surcharge line items",
-    invoice: base,
+    label: baseLabel,
+    sub: hasContract
+      ? `${contractLabel} · monthly base rate`
+      : "Sum of non-surcharge line items",
+    invoice: billedBase,
     contract: base,
   });
   if (surcharge > 0 || allowed > 0) {
@@ -760,7 +776,7 @@ function ContractMathCard({ result }: { result: InvoiceResult }) {
       label: "Fuel surcharge",
       sub:
         allowed <= 0 && surcharge > 0
-          ? isApex
+          ? hasContract
             ? "no valid approval for this billing month"
             : "not approved on file"
           : allowed < surcharge
@@ -773,10 +789,10 @@ function ContractMathCard({ result }: { result: InvoiceResult }) {
   if (credit > 0 || Math.abs(creditLine) > 0 || creditCorrection > 0) {
     rows.push({
       key: "credit",
-      label: "SLA credit · SH-449",
+      label: `SLA credit · ${slaLabel}`,
       sub:
         credit > 0
-          ? "agreed 28 Nov 2026 · must reduce the invoice"
+          ? slaSub
           : creditLine < 0
             ? "already deducted on the invoice"
             : undefined,
@@ -787,10 +803,24 @@ function ContractMathCard({ result }: { result: InvoiceResult }) {
   if (duplicate > 0 || dupAllowed > 0) {
     rows.push({
       key: "dup",
-      label: "Loading & handling",
-      sub: dupAllowed > 0 ? "allowed by learned override" : undefined,
+      label: result.duplicate_label || "Duplicate charge",
+      sub:
+        dupAllowed > 0
+          ? "allowed by learned override"
+          : result.duplicate_ref
+            ? `already paid in #${result.duplicate_ref}`
+            : undefined,
       invoice: duplicate,
       contract: dupAllowed,
+    });
+  }
+  if (unapproved > 0) {
+    rows.push({
+      key: "unapproved",
+      label: "Unapproved add-ons",
+      sub: hasContract ? `charges outside ${contractLabel}` : undefined,
+      invoice: unapproved,
+      contract: 0,
     });
   }
   if (creditCorrection > 0) {
@@ -832,7 +862,7 @@ function ContractMathCard({ result }: { result: InvoiceResult }) {
           </h2>
         </div>
         <span className="chip ml-auto border-stone-200 bg-stone-50 font-mono text-[10px] text-stone-500">
-          {isApex ? "MSA-2026-09" : "No contract"}
+          {hasContract ? contractLabel : "No contract"}
         </span>
       </div>
 
@@ -924,8 +954,8 @@ function ContractMathCard({ result }: { result: InvoiceResult }) {
           </div>
           {Math.abs(otherInv) > 1 && Math.abs(n("arithmetic_gap_inr")) <= 1 && (
             <p className="mt-2 text-[11px] leading-relaxed text-stone-500">
-              “Other / total adjustment” reconciles line items outside the base, surcharge, credit
-              and duplicate components.
+              “Other / total adjustment” reconciles line items outside the base, surcharge, credit,
+              duplicate and unapproved-charge components.
             </p>
           )}
         </>
@@ -1077,8 +1107,8 @@ export default function CenterPanel({
                 No dispute needed — payment released
               </div>
               <p className="mt-0.5 text-[12px] leading-relaxed text-stone-600">
-                {formatINR(result.invoice.amount)} scheduled for payment on Net-30 terms. Nothing
-                was drafted or sent to the vendor.
+                {formatINR(result.invoice.amount)} scheduled for payment on{" "}
+                {result.payment_terms || "Net-30"} terms. Nothing was drafted or sent to the vendor.
               </p>
             </div>
           </div>
